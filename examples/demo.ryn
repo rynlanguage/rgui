@@ -20,9 +20,10 @@ fun main() {
     mut progress: f64 = 0.65
     mut orb_color: u32 = theme::rgb(99, 132, 255)
     mut win_x: i32 = 440
-    mut win_y: i32 = 20
+    mut win_y: i32 = 42
     mut win_w: i32 = 420
-    mut win_h: i32 = 540
+    mut win_h: i32 = 520
+    mut scroll_y: i32 = 0
     mut modal_open := false
     mut title_input: String = "Orbital Core"
 
@@ -31,8 +32,21 @@ fun main() {
     mut samples: Vec<f64> = [12.0, 18.0, 15.0, 26.0, 31.0, 24.0, 40.0, 38.0, 42.5]
 
     while gui.begin_frame() {
+        // Top menu bar
+        gui.begin_menu_bar()
+        when gui.menu_button("Maximize") {
+            gui.maximize()
+        }
+        when gui.menu_button("1280x760") {
+            gui.set_window_size(1280, 760)
+        }
+        when gui.menu_button("Modal") {
+            modal_open = true
+        }
+        gui.end_menu_bar()
+
         // Left control panel
-        gui.begin_panel("rgui Inspector", 20, 20, 400, 540)
+        gui.begin_panel("rgui Inspector", 20, 42, 400, gui.bh - 78)
         gui.tabs(&tab_names, &mut tab)
         gui.spacing(2)
 
@@ -103,8 +117,15 @@ fun main() {
             gui.key_value("Font", "5x7 Bitmap")
             gui.spinner("Syncing telemetry...")
             gui.separator()
+            gui.begin_scroll(160, &mut scroll_y)
             when gui.selectable("Scene: Main World", active_item == 0) { active_item = 0 }
             when gui.selectable("Scene: Nether", active_item == 1) { active_item = 1 }
+            when gui.selectable("Scene: End Island", active_item == 2) { active_item = 2 }
+            when gui.selectable("Shader: PBR Vulkan", active_item == 3) { active_item = 3 }
+            when gui.selectable("Shader: Terrain Noise", active_item == 4) { active_item = 4 }
+            when gui.selectable("Audio: Spatial 3D", active_item == 5) { active_item = 5 }
+            when gui.selectable("Physics: AABB Sweep", active_item == 6) { active_item = 6 }
+            gui.end_scroll(&mut scroll_y)
         }
         gui.end_panel()
 

@@ -96,7 +96,13 @@ pub struct Ui {
     pub scroll_start_y: i32,
     pub scroll_h: i32,
     pub scroll_offset: i32,
+    pub scroll_x: i32,
+    pub scroll_w: i32,
     pub in_scroll: bool,
+    pub wheel_delta: i32,
+    pub typed_chars: Vec<u32>,
+    pub clip_y0: i32,
+    pub clip_y1: i32,
 }
 
 extend Ui {
@@ -182,7 +188,13 @@ extend Ui {
             scroll_start_y: 0,
             scroll_h: 0,
             scroll_offset: 0,
+            scroll_x: 0,
+            scroll_w: 0,
             in_scroll: false,
+            wheel_delta: 0,
+            typed_chars: Vec<u32>(),
+            clip_y0: 0,
+            clip_y1: height,
         }
     }
 
@@ -263,8 +275,41 @@ extend Ui {
         self.toast_frames = 120
     }
 
+    fun pump_events(mut self) -> bool {
+        when pointer_is_null(self.canvas.state) { return false }
+        self.wheel_delta = 0
+        self.typed_chars.clear()
+        s := self.canvas.state
+        msg := read_u64(s, 40) as *u8
+        peek_msg := read_u64(s, 72) as *u8 as extern "C" fun(*u8, *u8, u32, u32, u32) -> i32
+        trans_msg := read_u64(s, 80) as *u8 as extern "C" fun(*u8) -> i32
+        disp_msg := read_u64(s, 88) as *u8 as extern "C" fun(*u8) -> i64
+        while peek_msg(msg, 0 as *u8, 0 as u32, 0 as u32, 1 as u32) != 0 {
+            trans_msg(msg)
+            msg_id := ((msg as u64 + 8) as *u32)
+            id := *msg_id
+            when id == (258 as u32) {
+                wp := read_u64(msg, 16)
+                ch := (wp & (255 as u64)) as u32
+                when ch > (0 as u32) {
+                    self.typed_chars.push(ch)
+                }
+            } else when id == (522 as u32) {
+                wp := read_u64(msg, 16)
+                raw_delta := ((wp >> (16 as u32)) & (65535 as u64)) as i32
+                mut delta := raw_delta
+                when delta >= 32768 { delta -= 65536 }
+                self.wheel_delta += delta / 120
+            }
+            disp_msg(msg)
+        }
+        hwnd := read_u64(s, 0) as *u8
+        is_win := read_u64(s, 64) as *u8 as extern "C" fun(*u8) -> i32
+        return is_win(hwnd) != 0
+    }
+
     pub fun begin_frame(mut self) -> bool {
-        when !self.canvas.is_open() {
+        when !self.pump_events() {
             return false
         }
         self.frame_count += 1
@@ -277,6 +322,9 @@ extend Ui {
         self.has_tooltip = false
         self.in_panel = false
         self.in_row = false
+        self.in_scroll = false
+        self.clip_y0 = 0
+        self.clip_y1 = self.bh
         self.row_max_h = 0
         self.cursor_x = self.theme.padding
         self.cursor_y = self.theme.padding
@@ -549,6 +597,91 @@ extend Ui {
 
     pub fun end_modal(mut self) {
         self.end_panel()
+    }
+
+    pub fun begin_scroll(mut self, h: i32, scroll_y: &mut i32) {
+        self.scroll_x = self.cursor_x
+        self.scroll_start_y = self.cursor_y
+        self.scroll_h = h
+        self.scroll_w = self.content_width()
+        self.scroll_offset = *scroll_y
+        self.in_scroll = true
+        self.clip_y0 = self.scroll_start_y
+        self.clip_y1 = self.scroll_start_y + h
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, self.scroll_x, self.scroll_start_y, self.scroll_w, h, 6, self.theme.card)
+        draw::stroke_rounded_rect(self.fb, self.bw, self.bh, self.scroll_x, self.scroll_start_y, self.scroll_w, h, 6, self.theme.card_border)
+        self.cursor_x += 8
+        self.cursor_y = self.scroll_start_y + 8 - *scroll_y
+    }
+
+    pub fun end_scroll(mut self, scroll_y: &mut i32) {
+        when !self.in_scroll { return }
+        content_end := self.cursor_y + *scroll_y + 8
+        total_h := content_end - self.scroll_start_y
+        mut max_scroll := total_h - self.scroll_h
+        when max_scroll < 0 { max_scroll = 0 }
+
+        hovered := self.hit(self.scroll_x, self.scroll_start_y, self.scroll_w, self.scroll_h)
+        when hovered && self.wheel_delta != 0 {
+            *scroll_y = *scroll_y - self.wheel_delta * 28
+        }
+        when *scroll_y < 0 { *scroll_y = 0 }
+        when *scroll_y > max_scroll { *scroll_y = max_scroll }
+
+        // Draw vertical scrollbar if needed
+        when max_scroll > 0 {
+            bar_x := self.scroll_x + self.scroll_w - 8
+            bar_y := self.scroll_start_y + 4
+            bar_h := self.scroll_h - 8
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, bar_x, bar_y, 5, bar_h, 2, self.theme.widget_bg)
+            mut thumb_h := (bar_h * self.scroll_h) / total_h
+            when thumb_h < 18 { thumb_h = 18 }
+            thumb_y := bar_y + ((bar_h - thumb_h) * (*scroll_y)) / max_scroll
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, bar_x, thumb_y, 5, thumb_h, 2, self.theme.accent)
+        }
+
+        self.in_scroll = false
+        self.clip_y0 = 0
+        self.clip_y1 = self.bh
+        self.cursor_x = self.scroll_x
+        self.cursor_y = self.scroll_start_y + self.scroll_h + self.theme.spacing
+    }
+
+    pub fun begin_menu_bar(mut self) {
+        mh: i32 = 28
+        draw::fill_rect(self.fb, self.bw, self.bh, 0, 0, self.bw, mh, self.theme.panel_header)
+        draw::fill_rect(self.fb, self.bw, self.bh, 0, mh, self.bw, 1, self.theme.panel_border)
+        self.cursor_x = 10
+        self.cursor_y = 4
+        self.in_row = true
+        self.row_max_h = 20
+    }
+
+    pub fun menu_button(mut self, text: String) -> bool {
+        id := self.next_id
+        self.next_id += 1
+        tw := font::text_width_s(&text, 1)
+        w := tw + 18
+        h: i32 = 20
+        x := self.cursor_x
+        y := self.cursor_y
+        hovered := self.hit(x, y, w, h)
+        when hovered {
+            self.hot_id = id
+            when self.mouse_pressed { self.active_id = id }
+        }
+        when hovered {
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 4, self.theme.widget_hover)
+        }
+        font::draw_text_s(self.fb, self.bw, self.bh, x + 9, y + 6, &text, self.theme.text, 1)
+        self.cursor_x += w + 4
+        return self.mouse_released && hovered && self.active_id == id
+    }
+
+    pub fun end_menu_bar(mut self) {
+        self.in_row = false
+        self.cursor_x = self.theme.padding
+        self.cursor_y = 36
     }
 
     pub fun begin_panel(mut self, title: String, x: i32, y: i32, w: i32, h: i32) {
@@ -862,69 +995,21 @@ extend Ui {
         focused := self.focus_id == id
         mut changed := false
         when focused {
-            // Enter (13) or Escape (27) blurs focus
-            when self.key_just_pressed(13) || self.key_just_pressed(27) {
-                self.focus_id = 0
-            }
-            // Backspace (VK_BACK = 8)
-            when self.key_just_pressed(8) && text.len() > 0 {
-                *text = text.slice(0, text.len() - 1)
-                changed = true
-            }
-            // Space (VK_SPACE = 32)
-            when self.key_just_pressed(32) {
-                text.push(' ')
-                changed = true
-            }
-            shift := self.key_curr[16]
-            // Digits '0'..'9' (48..57) + shift symbols
-            mut dk: i32 = 48
-            while dk <= 57 {
-                when self.key_just_pressed(dk) {
-                    when shift {
-                        sym := when dk == 48 { ')' } else when dk == 49 { '!' } else when dk == 50 { '@' } else when dk == 51 { '#' } else when dk == 52 { '$' } else when dk == 53 { '%' } else when dk == 54 { '^' } else when dk == 55 { '&' } else when dk == 56 { '*' } else { '(' }
-                        text.push(sym)
-                    } else {
-                        text.push((dk as u8) as char)
+            mut ci: u64 = 0
+            while ci < self.typed_chars.len() {
+                ch_u := self.typed_chars[ci]
+                when ch_u == (13 as u32) || ch_u == (27 as u32) {
+                    self.focus_id = 0
+                } else when ch_u == (8 as u32) {
+                    when text.len() > 0 {
+                        *text = text.slice(0, text.len() - 1)
+                        changed = true
                     }
+                } else when ch_u >= (32 as u32) && ch_u <= (126 as u32) {
+                    text.push((ch_u as u8) as char)
                     changed = true
                 }
-                dk += 1
-            }
-            // Letters 'A'..'Z' (65..90)
-            mut lk: i32 = 65
-            while lk <= 90 {
-                when self.key_just_pressed(lk) {
-                    ch_code := when shift { lk } else { lk + 32 }
-                    text.push((ch_code as u8) as char)
-                    changed = true
-                }
-                lk += 1
-            }
-            // Common punctuation: - _ . , / : = +
-            when self.key_just_pressed(189) {
-                text.push(when shift { '_' } else { '-' })
-                changed = true
-            }
-            when self.key_just_pressed(190) {
-                text.push(when shift { '>' } else { '.' })
-                changed = true
-            }
-            when self.key_just_pressed(188) {
-                text.push(when shift { '<' } else { ',' })
-                changed = true
-            }
-            when self.key_just_pressed(191) {
-                text.push(when shift { '?' } else { '/' })
-                changed = true
-            }
-            when self.key_just_pressed(186) {
-                text.push(when shift { ':' } else { ';' })
-                changed = true
-            }
-            when self.key_just_pressed(187) {
-                text.push(when shift { '+' } else { '=' })
-                changed = true
+                ci += 1
             }
         }
         border := when focused { self.theme.accent } else when hovered { self.theme.widget_hover } else { self.theme.widget_border }
