@@ -1,0 +1,1176 @@
+// Immediate-mode GUI (egui-style) built on std::canvas and direct ARGB rendering.
+
+use std::canvas
+use rgui::theme
+use rgui::font
+use rgui::draw
+
+fun read_u64(p: *u8, off: u64) -> u64 {
+    slot := (p as u64 + off) as *u64
+    return *slot
+}
+
+fun read_i32(p: *u8, off: u64) -> i32 {
+    slot := (p as u64 + off) as *i32
+    return *slot
+}
+
+fun alloc_zero(size: u64) -> *u8 {
+    ucrt := load_library("ucrtbase.dll")
+    when pointer_is_null(ucrt) { return 0 as *u8 }
+    fn_calloc := load_symbol(ucrt, "calloc") as extern "C" fun(u64, u64) -> *u8
+    ptr := fn_calloc(1 as u64, size)
+    unload_library(ucrt)
+    return ptr
+}
+
+fun free_ptr(ptr: *u8) {
+    when pointer_is_null(ptr) { return }
+    ucrt := load_library("ucrtbase.dll")
+    when !pointer_is_null(ucrt) {
+        fn_free := load_symbol(ucrt, "free") as extern "C" fun(*u8)
+        fn_free(ptr)
+        unload_library(ucrt)
+    }
+}
+
+pub struct Ui {
+    pub canvas: canvas::Canvas,
+    pub theme: theme::Theme,
+    pub fb: *u8,
+    pub bw: i32,
+    pub bh: i32,
+    pub hwnd: *u8,
+    pub user32: *u8,
+    pub pt_buf: *u8,
+    pub key_prev: Vec<bool>,
+    pub key_curr: Vec<bool>,
+    pub mouse_x: i32,
+    pub mouse_y: i32,
+    pub mouse_down: bool,
+    pub mouse_was_down: bool,
+    pub mouse_pressed: bool,
+    pub mouse_released: bool,
+    pub hot_id: u64,
+    pub active_id: u64,
+    pub focus_id: u64,
+    pub next_id: u64,
+    pub cursor_x: i32,
+    pub cursor_y: i32,
+    pub panel_x: i32,
+    pub panel_y: i32,
+    pub panel_w: i32,
+    pub panel_h: i32,
+    pub in_panel: bool,
+    pub in_row: bool,
+    pub row_max_h: i32,
+    pub saved_x: i32,
+    pub frame_count: u64,
+    pub last_hovered: bool,
+    pub last_clicked: bool,
+    pub has_tooltip: bool,
+    pub tooltip_text: String,
+    pub tooltip_x: i32,
+    pub tooltip_y: i32,
+    pub drag_off_x: i32,
+    pub drag_off_y: i32,
+    pub toast_text: String,
+    pub toast_color: u32,
+    pub toast_frames: i32,
+    pub col_count: i32,
+    pub col_index: i32,
+    pub col_start_x: i32,
+    pub col_start_y: i32,
+    pub col_max_y: i32,
+}
+
+extend Ui {
+    pub fun open(title: str, width: i32, height: i32) -> Ui {
+        c := canvas::Canvas::open(title, width, height, 1)
+        mut fb := 0 as *u8
+        mut hwnd := 0 as *u8
+        mut bw := width
+        mut bh := height
+        when !pointer_is_null(c.state) {
+            hwnd = read_u64(c.state, 0) as *u8
+            bw = read_i32(c.state, 8)
+            bh = read_i32(c.state, 12)
+            fb = read_u64(c.state, 24) as *u8
+        }
+        user32 := load_library("user32.dll")
+        pt_buf := alloc_zero(16 as u64)
+        mut kp: Vec<bool> = Vec()
+        mut kc: Vec<bool> = Vec()
+        repeat 256 {
+            kp.push(false)
+            kc.push(false)
+        }
+        return Ui {
+            canvas: c,
+            theme: theme::Theme::dark(),
+            fb: fb,
+            bw: bw,
+            bh: bh,
+            hwnd: hwnd,
+            user32: user32,
+            pt_buf: pt_buf,
+            key_prev: kp,
+            key_curr: kc,
+            mouse_x: -1,
+            mouse_y: -1,
+            mouse_down: false,
+            mouse_was_down: false,
+            mouse_pressed: false,
+            mouse_released: false,
+            hot_id: 0,
+            active_id: 0,
+            focus_id: 0,
+            next_id: 1,
+            cursor_x: 20,
+            cursor_y: 20,
+            panel_x: 0,
+            panel_y: 0,
+            panel_w: width,
+            panel_h: height,
+            in_panel: false,
+            in_row: false,
+            row_max_h: 0,
+            saved_x: 20,
+            frame_count: 0,
+            last_hovered: false,
+            last_clicked: false,
+            has_tooltip: false,
+            tooltip_text: String(),
+            tooltip_x: 0,
+            tooltip_y: 0,
+            drag_off_x: 0,
+            drag_off_y: 0,
+            toast_text: String(),
+            toast_color: 0,
+            toast_frames: 0,
+            col_count: 0,
+            col_index: 0,
+            col_start_x: 0,
+            col_start_y: 0,
+            col_max_y: 0,
+        }
+    }
+
+    pub fun set_theme(mut self, t: theme::Theme) {
+        self.theme = t
+    }
+
+    pub fun close(mut self) {
+        when !pointer_is_null(self.pt_buf) {
+            free_ptr(self.pt_buf)
+            self.pt_buf = 0 as *u8
+        }
+        when !pointer_is_null(self.user32) {
+            unload_library(self.user32)
+            self.user32 = 0 as *u8
+        }
+    }
+
+    pub fun toast(mut self, text: String, color: u32) {
+        self.toast_text = text
+        self.toast_color = color
+        self.toast_frames = 120
+    }
+
+    pub fun begin_frame(mut self) -> bool {
+        when !self.canvas.is_open() {
+            return false
+        }
+        self.frame_count += 1
+        self.poll_input()
+        self.next_id = 1
+        self.hot_id = 0
+        self.last_hovered = false
+        self.last_clicked = false
+        self.has_tooltip = false
+        self.in_panel = false
+        self.in_row = false
+        self.row_max_h = 0
+        self.cursor_x = self.theme.padding
+        self.cursor_y = self.theme.padding
+        self.panel_x = 0
+        self.panel_y = 0
+        self.panel_w = self.bw
+        self.panel_h = self.bh
+        self.canvas.clear(self.theme.bg)
+        return true
+    }
+
+    pub fun end_frame(mut self) {
+        when self.toast_frames > 0 {
+            self.toast_frames -= 1
+            ttxt := self.toast_text.clone()
+            tw := font::text_width_s(&ttxt, 1)
+            bw := tw + 28
+            bh: i32 = 30
+            tx := self.bw - bw - 16
+            ty := self.bh - bh - 34
+            draw::draw_shadow(self.fb, self.bw, self.bh, tx, ty, bw, bh, 7, self.theme.shadow)
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, tx, ty, bw, bh, 7, self.theme.panel_header)
+            draw::stroke_rounded_rect(self.fb, self.bw, self.bh, tx, ty, bw, bh, 7, self.toast_color)
+            draw::fill_circle(self.fb, self.bw, self.bh, tx + 12, ty + 15, 4, self.toast_color)
+            font::draw_text_s(self.fb, self.bw, self.bh, tx + 21, ty + 11, &ttxt, self.theme.text, 1)
+        }
+        when self.has_tooltip {
+            tip := self.tooltip_text.clone()
+            tw := font::text_width_s(&tip, 1)
+            bw := tw + 18
+            bh: i32 = 24
+            mut tx := self.tooltip_x
+            mut ty := self.tooltip_y
+            when tx + bw > self.bw - 6 { tx = self.bw - bw - 6 }
+            when ty + bh > self.bh - 6 { ty = self.mouse_y - bh - 8 }
+            when tx < 6 { tx = 6 }
+            when ty < 6 { ty = 6 }
+            draw::draw_shadow(self.fb, self.bw, self.bh, tx, ty, bw, bh, 6, self.theme.shadow)
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, tx, ty, bw, bh, 6, self.theme.panel_header)
+            draw::stroke_rounded_rect(self.fb, self.bw, self.bh, tx, ty, bw, bh, 6, self.theme.accent)
+            font::draw_text_s(self.fb, self.bw, self.bh, tx + 9, ty + 8, &tip, self.theme.text, 1)
+        }
+        when self.mouse_released {
+            self.active_id = 0
+        }
+        self.canvas.present()
+    }
+
+    fun poll_input(mut self) {
+        self.mouse_was_down = self.mouse_down
+        self.mouse_down = false
+        mut ki: u64 = 0
+        while ki < 256 {
+            self.key_prev.set(ki, self.key_curr[ki])
+            self.key_curr.set(ki, false)
+            ki += 1
+        }
+        when !pointer_is_null(self.user32) && !pointer_is_null(self.hwnd) && !pointer_is_null(self.pt_buf) {
+            get_cursor := load_symbol(self.user32, "GetCursorPos") as extern "C" fun(*u8) -> i32
+            screen_to_client := load_symbol(self.user32, "ScreenToClient") as extern "C" fun(*u8, *u8) -> i32
+            get_key := load_symbol(self.user32, "GetAsyncKeyState") as extern "C" fun(i32) -> i16
+            get_fg := load_symbol(self.user32, "GetForegroundWindow") as extern "C" fun() -> *u8
+            _ := get_cursor(self.pt_buf)
+            _ := screen_to_client(self.hwnd, self.pt_buf)
+            self.mouse_x = read_i32(self.pt_buf, 0)
+            self.mouse_y = read_i32(self.pt_buf, 4)
+            fg := get_fg()
+            when fg == self.hwnd {
+                st := get_key(1) as i32
+                when (st & 32768) != 0 {
+                    self.mouse_down = true
+                }
+                mut vk: i32 = 8
+                while vk < 224 {
+                    ks := get_key(vk) as i32
+                    when (ks & 32768) != 0 {
+                        self.key_curr.set(vk as u64, true)
+                    }
+                    vk += 1
+                }
+            }
+        }
+        self.mouse_pressed = self.mouse_down && !self.mouse_was_down
+        self.mouse_released = !self.mouse_down && self.mouse_was_down
+    }
+
+    pub fun key_pressed(self, vk: i32) -> bool {
+        idx := vk as u64
+        when idx >= 256 { return false }
+        return self.key_curr[idx] && !self.key_prev[idx]
+    }
+
+    pub fun key_down(self, vk: i32) -> bool {
+        idx := vk as u64
+        when idx >= 256 { return false }
+        return self.key_curr[idx]
+    }
+
+    fun key_just_pressed(self, vk: i32) -> bool {
+        return self.key_pressed(vk)
+    }
+
+    fun hit(self, x: i32, y: i32, w: i32, h: i32) -> bool {
+        return self.mouse_x >= x && self.mouse_x < x + w && self.mouse_y >= y && self.mouse_y < y + h
+    }
+
+    fun content_width(self) -> i32 {
+        return self.panel_w - self.theme.padding * 2
+    }
+
+    fun advance(mut self, w: i32, h: i32) {
+        when self.in_row {
+            self.cursor_x += w + self.theme.spacing
+            when h > self.row_max_h {
+                self.row_max_h = h
+            }
+        } else {
+            self.cursor_y += h + self.theme.spacing
+        }
+    }
+
+    pub fun begin_row(mut self) {
+        self.saved_x = self.cursor_x
+        self.in_row = true
+        self.row_max_h = 0
+    }
+
+    pub fun begin_columns(mut self, count: i32) {
+        when count <= 0 { return }
+        self.col_count = count
+        self.col_index = 0
+        self.col_start_x = self.cursor_x
+        self.col_start_y = self.cursor_y
+        self.col_max_y = self.cursor_y
+    }
+
+    pub fun next_column(mut self) {
+        when self.col_count <= 0 { return }
+        when self.cursor_y > self.col_max_y {
+            self.col_max_y = self.cursor_y
+        }
+        self.col_index += 1
+        col_w := (self.content_width() - (self.col_count - 1) * self.theme.spacing) / self.col_count
+        self.cursor_x = self.col_start_x + self.col_index * (col_w + self.theme.spacing)
+        self.cursor_y = self.col_start_y
+    }
+
+    pub fun end_columns(mut self) {
+        when self.cursor_y > self.col_max_y {
+            self.col_max_y = self.cursor_y
+        }
+        self.cursor_x = self.col_start_x
+        self.cursor_y = self.col_max_y
+        self.col_count = 0
+    }
+
+    pub fun end_row(mut self) {
+        self.in_row = false
+        self.cursor_x = self.saved_x
+        when self.row_max_h > 0 {
+            self.cursor_y += self.row_max_h + self.theme.spacing
+        }
+        self.row_max_h = 0
+    }
+
+    pub fun was_hovered(self) -> bool => self.last_hovered
+
+    pub fun was_clicked(self) -> bool => self.last_clicked
+
+    pub fun tooltip(mut self, text: String) {
+        when self.last_hovered {
+            self.has_tooltip = true
+            self.tooltip_text = text
+            self.tooltip_x = self.mouse_x + 14
+            self.tooltip_y = self.mouse_y + 18
+        }
+    }
+
+    pub fun begin_window(mut self, title: String, wx: &mut i32, wy: &mut i32, w: i32, h: i32) {
+        id := self.next_id
+        self.next_id += 1
+        header_h: i32 = 34
+        hovered := self.hit(*wx, *wy, w, header_h)
+        when hovered {
+            self.hot_id = id
+            when self.mouse_pressed {
+                self.active_id = id
+                self.drag_off_x = self.mouse_x - *wx
+                self.drag_off_y = self.mouse_y - *wy
+            }
+        }
+        when self.active_id == id && self.mouse_down {
+            mut nx := self.mouse_x - self.drag_off_x
+            mut ny := self.mouse_y - self.drag_off_y
+            when nx < 0 { nx = 0 }
+            when ny < 0 { ny = 0 }
+            when nx + w > self.bw { nx = self.bw - w }
+            when ny + h > self.bh { ny = self.bh - h }
+            *wx = nx
+            *wy = ny
+        }
+        self.begin_panel(title, *wx, *wy, w, h)
+    }
+
+    pub fun end_window(mut self) {
+        self.end_panel()
+    }
+
+    pub fun begin_panel(mut self, title: String, x: i32, y: i32, w: i32, h: i32) {
+        r := self.theme.radius
+        draw::draw_shadow(self.fb, self.bw, self.bh, x, y, w, h, r, self.theme.shadow)
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, r, self.theme.panel)
+        header_h: i32 = 34
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, header_h, r, self.theme.panel_header)
+        draw::fill_rect(self.fb, self.bw, self.bh, x, y + header_h - r, w, r, self.theme.panel_header)
+        draw::fill_rect(self.fb, self.bw, self.bh, x + 1, y + header_h, w - 2, 1, self.theme.panel_border)
+        draw::stroke_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, r, self.theme.panel_border)
+        font::draw_text_s(self.fb, self.bw, self.bh, x + self.theme.padding, y + 10, &title, self.theme.text, 2)
+
+        self.in_panel = true
+        self.panel_x = x
+        self.panel_y = y
+        self.panel_w = w
+        self.panel_h = h
+        self.cursor_x = x + self.theme.padding
+        self.cursor_y = y + header_h + self.theme.padding
+    }
+
+    pub fun end_panel(mut self) {
+        self.in_panel = false
+        self.in_row = false
+        self.panel_x = 0
+        self.panel_y = 0
+        self.panel_w = self.bw
+        self.panel_h = self.bh
+    }
+
+    pub fun spacing(mut self, px: i32) {
+        when self.in_row {
+            self.cursor_x += px
+        } else {
+            self.cursor_y += px
+        }
+    }
+
+    pub fun separator(mut self) {
+        w := self.content_width()
+        draw::fill_rect(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y + 2, w, 1, self.theme.panel_border)
+        self.cursor_y += 8
+    }
+
+    pub fun heading(mut self, text: String) {
+        font::draw_text_s(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, &text, self.theme.text, 2)
+        self.advance(font::text_width_s(&text, 2), 16)
+    }
+
+    pub fun label(mut self, text: String) {
+        font::draw_text_s(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, &text, self.theme.text, 1)
+        self.advance(font::text_width_s(&text, 1), 10)
+    }
+
+    pub fun muted(mut self, text: String) {
+        font::draw_text_s(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, &text, self.theme.text_muted, 1)
+        self.advance(font::text_width_s(&text, 1), 10)
+    }
+
+    pub fun badge(mut self, text: String, color: u32) {
+        tw := font::text_width_s(&text, 1)
+        bw := tw + 16
+        bh: i32 = 20
+        bg := theme::blend(self.theme.panel, color, 48)
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, bw, bh, 10, bg)
+        draw::stroke_rounded_rect(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, bw, bh, 10, color)
+        font::draw_text_s(self.fb, self.bw, self.bh, self.cursor_x + 8, self.cursor_y + 6, &text, color, 1)
+        self.advance(bw, bh)
+    }
+
+    fun button_internal(mut self, text: String, base: u32, hover: u32, active: u32, border: u32, text_col: u32) -> bool {
+        id := self.next_id
+        self.next_id += 1
+        tw := font::text_width_s(&text, 1)
+        mut w := tw + 28
+        when w < 88 { w = 88 }
+        h: i32 = 30
+        x := self.cursor_x
+        y := self.cursor_y
+        hovered := self.hit(x, y, w, h)
+        when hovered {
+            self.hot_id = id
+            when self.mouse_pressed {
+                self.active_id = id
+            }
+        }
+        mut bg := base
+        mut y_off: i32 = 0
+        when self.active_id == id && hovered {
+            bg = active
+            y_off = 1
+        } else when hovered {
+            bg = hover
+        }
+        draw::fill_rounded_gradient_v(self.fb, self.bw, self.bh, x, y + y_off, w, h, 6, theme::lerp_color(bg, theme::rgb(255, 255, 255), 0.06), bg)
+        draw::stroke_rounded_rect(self.fb, self.bw, self.bh, x, y + y_off, w, h, 6, border)
+        tx := x + (w - tw) / 2
+        ty := y + y_off + (h - 7) / 2
+        font::draw_text_s(self.fb, self.bw, self.bh, tx, ty, &text, text_col, 1)
+        self.advance(w, h)
+        clicked := self.mouse_released && hovered && self.active_id == id
+        self.last_hovered = hovered
+        self.last_clicked = clicked
+        return clicked
+    }
+
+    pub fun button(mut self, text: String) -> bool {
+        return self.button_internal(text, self.theme.widget_bg, self.theme.widget_hover, self.theme.widget_active, self.theme.widget_border, self.theme.text)
+    }
+
+    pub fun primary_button(mut self, text: String) -> bool {
+        return self.button_internal(text, self.theme.accent, self.theme.accent_hover, self.theme.accent_active, self.theme.accent_hover, theme::rgb(255, 255, 255))
+    }
+
+    pub fun danger_button(mut self, text: String) -> bool {
+        return self.button_internal(text, self.theme.danger, theme::lerp_color(self.theme.danger, theme::rgb(255, 255, 255), 0.14), theme::lerp_color(self.theme.danger, theme::rgb(0, 0, 0), 0.18), self.theme.danger, theme::rgb(255, 255, 255))
+    }
+
+    pub fun checkbox(mut self, text: String, checked: &mut bool) -> bool {
+        id := self.next_id
+        self.next_id += 1
+        box_sz: i32 = 18
+        tw := font::text_width_s(&text, 1)
+        total_w := box_sz + 10 + tw
+        h: i32 = 22
+        x := self.cursor_x
+        y := self.cursor_y
+        hovered := self.hit(x, y, total_w, h)
+        when hovered {
+            self.hot_id = id
+            when self.mouse_pressed {
+                self.active_id = id
+            }
+        }
+        clicked := self.mouse_released && hovered && self.active_id == id
+        when clicked {
+            *checked = !*checked
+        }
+        by := y + 2
+        when *checked {
+            fill_col := when hovered { self.theme.accent_hover } else { self.theme.accent }
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, by, box_sz, box_sz, 5, fill_col)
+            draw::draw_line(self.fb, self.bw, self.bh, x + 4, by + 9, x + 7, by + 13, theme::rgb(255, 255, 255))
+            draw::draw_line(self.fb, self.bw, self.bh, x + 4, by + 10, x + 7, by + 14, theme::rgb(255, 255, 255))
+            draw::draw_line(self.fb, self.bw, self.bh, x + 7, by + 13, x + 14, by + 5, theme::rgb(255, 255, 255))
+            draw::draw_line(self.fb, self.bw, self.bh, x + 7, by + 14, x + 14, by + 6, theme::rgb(255, 255, 255))
+        } else {
+            bg := when hovered { self.theme.widget_hover } else { self.theme.widget_bg }
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, by, box_sz, box_sz, 5, bg)
+            draw::stroke_rounded_rect(self.fb, self.bw, self.bh, x, by, box_sz, box_sz, 5, self.theme.widget_border)
+        }
+        font::draw_text_s(self.fb, self.bw, self.bh, x + box_sz + 10, y + 7, &text, self.theme.text, 1)
+        self.advance(total_w, h)
+        self.last_hovered = hovered
+        self.last_clicked = clicked
+        return clicked
+    }
+
+    pub fun radio(mut self, text: String, selected: &mut i32, value: i32) -> bool {
+        id := self.next_id
+        self.next_id += 1
+        sz: i32 = 18
+        tw := font::text_width_s(&text, 1)
+        total_w := sz + 10 + tw
+        h: i32 = 22
+        x := self.cursor_x
+        y := self.cursor_y
+        hovered := self.hit(x, y, total_w, h)
+        when hovered {
+            self.hot_id = id
+            when self.mouse_pressed {
+                self.active_id = id
+            }
+        }
+        clicked := self.mouse_released && hovered && self.active_id == id
+        when clicked {
+            *selected = value
+        }
+        cx := x + 9
+        cy := y + 11
+        is_sel := *selected == value
+        when is_sel {
+            ring_col := when hovered { self.theme.accent_hover } else { self.theme.accent }
+            draw::fill_circle(self.fb, self.bw, self.bh, cx, cy, 8, ring_col)
+            draw::fill_circle(self.fb, self.bw, self.bh, cx, cy, 4, theme::rgb(255, 255, 255))
+        } else {
+            bg := when hovered { self.theme.widget_hover } else { self.theme.widget_bg }
+            draw::fill_circle(self.fb, self.bw, self.bh, cx, cy, 8, self.theme.widget_border)
+            draw::fill_circle(self.fb, self.bw, self.bh, cx, cy, 7, bg)
+        }
+        font::draw_text_s(self.fb, self.bw, self.bh, x + sz + 10, y + 7, &text, self.theme.text, 1)
+        self.advance(total_w, h)
+        return clicked
+    }
+
+    pub fun toggle(mut self, text: String, on: &mut bool) -> bool {
+        id := self.next_id
+        self.next_id += 1
+        pw: i32 = 38
+        ph: i32 = 20
+        tw := font::text_width_s(&text, 1)
+        total_w := pw + 10 + tw
+        x := self.cursor_x
+        y := self.cursor_y
+        hovered := self.hit(x, y, total_w, ph)
+        when hovered {
+            self.hot_id = id
+            when self.mouse_pressed {
+                self.active_id = id
+            }
+        }
+        clicked := self.mouse_released && hovered && self.active_id == id
+        when clicked {
+            *on = !*on
+        }
+        track_col := when *on {
+            when hovered { self.theme.accent_hover } else { self.theme.accent }
+        } else {
+            when hovered { self.theme.widget_hover } else { self.theme.widget_bg }
+        }
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, pw, ph, 10, track_col)
+        when !*on {
+            draw::stroke_rounded_rect(self.fb, self.bw, self.bh, x, y, pw, ph, 10, self.theme.widget_border)
+        }
+        knob_x := when *on { x + pw - 10 } else { x + 10 }
+        draw::fill_circle(self.fb, self.bw, self.bh, knob_x, y + ph / 2, 7, theme::rgb(255, 255, 255))
+        font::draw_text_s(self.fb, self.bw, self.bh, x + pw + 10, y + 6, &text, self.theme.text, 1)
+        self.advance(total_w, ph)
+        return clicked
+    }
+
+    pub fun collapsing(mut self, title: String, open: &mut bool) -> bool {
+        id := self.next_id
+        self.next_id += 1
+        w := self.content_width()
+        h: i32 = 26
+        x := self.cursor_x
+        y := self.cursor_y
+        hovered := self.hit(x, y, w, h)
+        when hovered {
+            self.hot_id = id
+            when self.mouse_pressed {
+                self.active_id = id
+            }
+        }
+        when self.mouse_released && hovered && self.active_id == id {
+            *open = !*open
+        }
+        bg := when hovered { self.theme.widget_hover } else { self.theme.card }
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 5, bg)
+        draw::stroke_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 5, self.theme.card_border)
+        arrow := when *open { "v" } else { ">" }
+        font::draw_text(self.fb, self.bw, self.bh, x + 9, y + 9, arrow, self.theme.accent, 1)
+        font::draw_text_s(self.fb, self.bw, self.bh, x + 22, y + 9, &title, self.theme.text, 1)
+        self.advance(w, h)
+        return *open
+    }
+
+    pub fun cycle(mut self, label_txt: String, options: &Vec<String>, index: &mut i32) -> bool {
+        count := options.len() as i32
+        when count <= 0 { return false }
+        id := self.next_id
+        self.next_id += 1
+        w := self.content_width()
+        h: i32 = 28
+        x := self.cursor_x
+        y := self.cursor_y
+        hovered := self.hit(x, y, w, h)
+        when hovered {
+            self.hot_id = id
+            when self.mouse_pressed {
+                self.active_id = id
+            }
+        }
+        mut changed := false
+        when self.mouse_released && hovered && self.active_id == id {
+            *index = (*index + 1) % count
+            changed = true
+        }
+        bg := when hovered { self.theme.widget_hover } else { self.theme.widget_bg }
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 6, bg)
+        draw::stroke_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 6, self.theme.widget_border)
+        font::draw_text_s(self.fb, self.bw, self.bh, x + 10, y + 10, &label_txt, self.theme.text_muted, 1)
+        cur := options[(*index) as u64].clone()
+        val_txt := "< {cur} >"
+        vw := font::text_width_s(&val_txt, 1)
+        font::draw_text_s(self.fb, self.bw, self.bh, x + w - vw - 10, y + 10, &val_txt, self.theme.text, 1)
+        self.advance(w, h)
+        return changed
+    }
+
+    pub fun text_edit(mut self, placeholder: String, text: &mut String) -> bool {
+        id := self.next_id
+        self.next_id += 1
+        w := self.content_width()
+        h: i32 = 30
+        x := self.cursor_x
+        y := self.cursor_y
+        hovered := self.hit(x, y, w, h)
+        when hovered {
+            self.hot_id = id
+        }
+        when self.mouse_pressed {
+            when hovered {
+                self.focus_id = id
+            } else when self.focus_id == id {
+                self.focus_id = 0
+            }
+        }
+        focused := self.focus_id == id
+        mut changed := false
+        when focused {
+            // Enter (13) or Escape (27) blurs focus
+            when self.key_just_pressed(13) || self.key_just_pressed(27) {
+                self.focus_id = 0
+            }
+            // Backspace (VK_BACK = 8)
+            when self.key_just_pressed(8) && text.len() > 0 {
+                *text = text.slice(0, text.len() - 1)
+                changed = true
+            }
+            // Space (VK_SPACE = 32)
+            when self.key_just_pressed(32) {
+                text.push(' ')
+                changed = true
+            }
+            shift := self.key_curr[16]
+            // Digits '0'..'9' (48..57) + shift symbols
+            mut dk: i32 = 48
+            while dk <= 57 {
+                when self.key_just_pressed(dk) {
+                    when shift {
+                        sym := when dk == 48 { ')' } else when dk == 49 { '!' } else when dk == 50 { '@' } else when dk == 51 { '#' } else when dk == 52 { '$' } else when dk == 53 { '%' } else when dk == 54 { '^' } else when dk == 55 { '&' } else when dk == 56 { '*' } else { '(' }
+                        text.push(sym)
+                    } else {
+                        text.push((dk as u8) as char)
+                    }
+                    changed = true
+                }
+                dk += 1
+            }
+            // Letters 'A'..'Z' (65..90)
+            mut lk: i32 = 65
+            while lk <= 90 {
+                when self.key_just_pressed(lk) {
+                    ch_code := when shift { lk } else { lk + 32 }
+                    text.push((ch_code as u8) as char)
+                    changed = true
+                }
+                lk += 1
+            }
+            // Common punctuation: - _ . , / : = +
+            when self.key_just_pressed(189) {
+                text.push(when shift { '_' } else { '-' })
+                changed = true
+            }
+            when self.key_just_pressed(190) {
+                text.push(when shift { '>' } else { '.' })
+                changed = true
+            }
+            when self.key_just_pressed(188) {
+                text.push(when shift { '<' } else { ',' })
+                changed = true
+            }
+            when self.key_just_pressed(191) {
+                text.push(when shift { '?' } else { '/' })
+                changed = true
+            }
+            when self.key_just_pressed(186) {
+                text.push(when shift { ':' } else { ';' })
+                changed = true
+            }
+            when self.key_just_pressed(187) {
+                text.push(when shift { '+' } else { '=' })
+                changed = true
+            }
+        }
+        border := when focused { self.theme.accent } else when hovered { self.theme.widget_hover } else { self.theme.widget_border }
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 6, self.theme.card)
+        draw::stroke_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 6, border)
+        when text.is_empty() && !focused {
+            font::draw_text_s(self.fb, self.bw, self.bh, x + 10, y + 11, &placeholder, self.theme.text_muted, 1)
+        } else {
+            cur_txt := text.clone()
+            font::draw_text_s(self.fb, self.bw, self.bh, x + 10, y + 11, &cur_txt, self.theme.text, 1)
+            when focused && ((self.frame_count / 20) % 2) == 0 {
+                cx := x + 10 + font::text_width_s(&cur_txt, 1) + 2
+                draw::fill_rect(self.fb, self.bw, self.bh, cx, y + 7, 2, 16, self.theme.accent)
+            }
+        }
+        self.advance(w, h)
+        return changed
+    }
+
+    pub fun slider(mut self, text: String, val: &mut f64, min_v: f64, max_v: f64) -> bool {
+        id := self.next_id
+        self.next_id += 1
+        mut w := self.content_width()
+        when w < 140 { w = 140 }
+        when self.in_row { w = 180 }
+        x := self.cursor_x
+        y := self.cursor_y
+        font::draw_text_s(self.fb, self.bw, self.bh, x, y, &text, self.theme.text, 1)
+        rounded := (((*val) * 10.0) as i32)
+        whole := rounded / 10
+        mut frac := rounded % 10
+        when frac < 0 { frac = -frac }
+        val_str := "{whole}.{frac}"
+        vw := font::text_width_s(&val_str, 1)
+        font::draw_text_s(self.fb, self.bw, self.bh, x + w - vw, y, &val_str, self.theme.accent, 1)
+
+        track_y := y + 18
+        track_h: i32 = 6
+        hit_h: i32 = 22
+        hovered := self.hit(x - 4, y + 11, w + 8, hit_h)
+        when hovered {
+            self.hot_id = id
+            when self.mouse_pressed {
+                self.active_id = id
+            }
+        }
+        mut changed := false
+        when self.active_id == id && self.mouse_down {
+            mut t := ((self.mouse_x - x) as f64) / (w as f64)
+            when t < 0.0 { t = 0.0 }
+            when t > 1.0 { t = 1.0 }
+            next_v := min_v + (max_v - min_v) * t
+            when next_v != *val {
+                *val = next_v
+                changed = true
+            }
+        }
+        mut frac_t := 0.0
+        when max_v > min_v {
+            frac_t = (*val - min_v) / (max_v - min_v)
+        }
+        when frac_t < 0.0 { frac_t = 0.0 }
+        when frac_t > 1.0 { frac_t = 1.0 }
+        fill_w := ((w as f64) * frac_t) as i32
+
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, track_y, w, track_h, 3, self.theme.widget_bg)
+        when fill_w > 0 {
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, track_y, fill_w, track_h, 3, self.theme.accent)
+        }
+        knob_r: i32 = when self.active_id == id || hovered { 8 } else { 7 }
+        knob_col := when self.active_id == id || hovered { self.theme.accent_hover } else { theme::rgb(255, 255, 255) }
+        draw::fill_circle(self.fb, self.bw, self.bh, x + fill_w, track_y + 3, knob_r + 1, self.theme.shadow)
+        draw::fill_circle(self.fb, self.bw, self.bh, x + fill_w, track_y + 3, knob_r, knob_col)
+        self.advance(w, 32)
+        self.last_hovered = hovered
+        self.last_clicked = changed
+        return changed
+    }
+
+    pub fun slider_i32(mut self, text: String, val: &mut i32, min_v: i32, max_v: i32) -> bool {
+        mut f := (*val) as f64
+        changed := self.slider(text, &mut f, min_v as f64, max_v as f64)
+        ni := (f + 0.5) as i32
+        when ni != *val {
+            *val = ni
+            return true
+        }
+        return changed
+    }
+
+    pub fun progress(mut self, text: String, fraction: f64) {
+        mut f := fraction
+        when f < 0.0 { f = 0.0 }
+        when f > 1.0 { f = 1.0 }
+        mut w := self.content_width()
+        when w < 140 { w = 140 }
+        x := self.cursor_x
+        y := self.cursor_y
+        pct := (f * 100.0) as i32
+        pct_str := "{pct}%"
+        font::draw_text_s(self.fb, self.bw, self.bh, x, y, &text, self.theme.text, 1)
+        pw := font::text_width_s(&pct_str, 1)
+        font::draw_text_s(self.fb, self.bw, self.bh, x + w - pw, y, &pct_str, self.theme.text_muted, 1)
+        bar_y := y + 14
+        bar_h: i32 = 10
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, bar_y, w, bar_h, 5, self.theme.widget_bg)
+        fw := ((w as f64) * f) as i32
+        when fw > 0 {
+            draw::fill_rounded_gradient_v(self.fb, self.bw, self.bh, x, bar_y, fw, bar_h, 5, self.theme.accent_hover, self.theme.accent)
+        }
+        self.advance(w, 28)
+    }
+
+    pub fun sparkline(mut self, title: String, values: &Vec<f64>, max_val: f64, color: u32) {
+        w := self.content_width()
+        h: i32 = 64
+        x := self.cursor_x
+        y := self.cursor_y
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 6, self.theme.card)
+        draw::stroke_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 6, self.theme.card_border)
+        font::draw_text_s(self.fb, self.bw, self.bh, x + 8, y + 6, &title, self.theme.text_muted, 1)
+
+        n := values.len() as i32
+        when n >= 2 && max_val > 0.0 {
+            gx := x + 8
+            gy := y + 20
+            gw := w - 16
+            gh := h - 26
+            mut i: i32 = 0
+            while i + 1 < n {
+                mut v0 := values[i as u64] / max_val
+                mut v1 := values[(i + 1) as u64] / max_val
+                when v0 < 0.0 { v0 = 0.0 }
+                when v0 > 1.0 { v0 = 1.0 }
+                when v1 < 0.0 { v1 = 0.0 }
+                when v1 > 1.0 { v1 = 1.0 }
+                x0 := gx + (i * gw) / (n - 1)
+                x1 := gx + ((i + 1) * gw) / (n - 1)
+                y0 := gy + gh - ((gh as f64) * v0) as i32
+                y1 := gy + gh - ((gh as f64) * v1) as i32
+                draw::draw_line(self.fb, self.bw, self.bh, x0, y0, x1, y1, color)
+                draw::draw_line(self.fb, self.bw, self.bh, x0, y0 + 1, x1, y1 + 1, color)
+                i += 1
+            }
+        }
+        self.advance(w, h)
+    }
+
+    pub fun bar_chart(mut self, title: String, values: &Vec<f64>, max_val: f64, color: u32) {
+        w := self.content_width()
+        h: i32 = 72
+        x := self.cursor_x
+        y := self.cursor_y
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 6, self.theme.card)
+        draw::stroke_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 6, self.theme.card_border)
+        font::draw_text_s(self.fb, self.bw, self.bh, x + 8, y + 6, &title, self.theme.text_muted, 1)
+
+        n := values.len() as i32
+        when n > 0 && max_val > 0.0 {
+            gx := x + 8
+            gy := y + 20
+            gw := w - 16
+            gh := h - 26
+            slot_w := gw / n
+            mut bar_w := slot_w - 4
+            when bar_w < 3 { bar_w = 3 }
+            mut i: i32 = 0
+            while i < n {
+                mut v := values[i as u64] / max_val
+                when v < 0.0 { v = 0.0 }
+                when v > 1.0 { v = 1.0 }
+                bh_px := ((gh as f64) * v) as i32
+                when bh_px > 0 {
+                    bx := gx + i * slot_w
+                    by := gy + gh - bh_px
+                    draw::fill_rounded_gradient_v(self.fb, self.bw, self.bh, bx, by, bar_w, bh_px, 2, theme::lerp_color(color, theme::rgb(255, 255, 255), 0.18), color)
+                }
+                i += 1
+            }
+        }
+        self.advance(w, h)
+    }
+
+    pub fun color_picker(mut self, title: String, color: &mut u32) -> bool {
+        palette: Vec<u32> = [
+            theme::rgb(99, 132, 255),
+            theme::rgb(62, 207, 142),
+            theme::rgb(245, 179, 66),
+            theme::rgb(242, 95, 92),
+            theme::rgb(168, 118, 255),
+            theme::rgb(56, 189, 248),
+            theme::rgb(244, 114, 182),
+        ]
+        x := self.cursor_x
+        y := self.cursor_y
+        font::draw_text_s(self.fb, self.bw, self.bh, x, y + 4, &title, self.theme.text, 1)
+        mut sx := x + 76
+        mut changed := false
+        mut i: u64 = 0
+        while i < palette.len() {
+            id := self.next_id
+            self.next_id += 1
+            sz: i32 = 20
+            hovered := self.hit(sx, y, sz, sz)
+            when hovered {
+                self.hot_id = id
+                when self.mouse_pressed {
+                    self.active_id = id
+                }
+            }
+            when self.mouse_released && hovered && self.active_id == id {
+                *color = palette[i]
+                changed = true
+            }
+            col := palette[i]
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, sx, y, sz, sz, 5, col)
+            when *color == col {
+                draw::stroke_rounded_rect(self.fb, self.bw, self.bh, sx - 1, y - 1, sz + 2, sz + 2, 6, theme::rgb(255, 255, 255))
+            } else when hovered {
+                draw::stroke_rounded_rect(self.fb, self.bw, self.bh, sx, y, sz, sz, 5, self.theme.text)
+            }
+            sx += sz + 6
+            i += 1
+        }
+        self.advance(self.content_width(), 24)
+        return changed
+    }
+
+    pub fun selectable(mut self, text: String, selected: bool) -> bool {
+        id := self.next_id
+        self.next_id += 1
+        w := self.content_width()
+        h: i32 = 26
+        x := self.cursor_x
+        y := self.cursor_y
+        hovered := self.hit(x, y, w, h)
+        when hovered {
+            self.hot_id = id
+            when self.mouse_pressed {
+                self.active_id = id
+            }
+        }
+        clicked := self.mouse_released && hovered && self.active_id == id
+        when selected {
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 5, theme::blend(self.theme.panel, self.theme.accent, 64))
+            draw::fill_rect(self.fb, self.bw, self.bh, x + 2, y + 4, 3, h - 8, self.theme.accent)
+        } else when hovered {
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 5, self.theme.widget_hover)
+        }
+        tcol := when selected { self.theme.text } else when hovered { self.theme.text } else { self.theme.text_muted }
+        font::draw_text_s(self.fb, self.bw, self.bh, x + 10, y + 9, &text, tcol, 1)
+        self.advance(w, h)
+        self.last_hovered = hovered
+        self.last_clicked = clicked
+        return clicked
+    }
+
+    pub fun stepper(mut self, title: String, val: &mut i32, step: i32, min_v: i32, max_v: i32) -> bool {
+        w := self.content_width()
+        h: i32 = 28
+        x := self.cursor_x
+        y := self.cursor_y
+        font::draw_text_s(self.fb, self.bw, self.bh, x, y + 10, &title, self.theme.text, 1)
+
+        btn_sz: i32 = 24
+        plus_x := x + w - btn_sz
+        v_cur := *val
+        val_txt := "{v_cur}"
+        vw := font::text_width_s(&val_txt, 1)
+        minus_x := plus_x - 42 - btn_sz
+
+        mut changed := false
+        id_m := self.next_id
+        self.next_id += 1
+        hov_m := self.hit(minus_x, y + 2, btn_sz, btn_sz)
+        when hov_m {
+            self.hot_id = id_m
+            when self.mouse_pressed { self.active_id = id_m }
+        }
+        when self.mouse_released && hov_m && self.active_id == id_m {
+            mut nv := *val - step
+            when nv < min_v { nv = min_v }
+            when nv != *val {
+                *val = nv
+                changed = true
+            }
+        }
+        m_bg := when hov_m { self.theme.widget_hover } else { self.theme.widget_bg }
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, minus_x, y + 2, btn_sz, btn_sz, 5, m_bg)
+        draw::stroke_rounded_rect(self.fb, self.bw, self.bh, minus_x, y + 2, btn_sz, btn_sz, 5, self.theme.widget_border)
+        font::draw_text(self.fb, self.bw, self.bh, minus_x + 9, y + 10, "-", self.theme.text, 1)
+
+        font::draw_text_s(self.fb, self.bw, self.bh, minus_x + btn_sz + (42 - vw) / 2, y + 10, &val_txt, self.theme.accent, 1)
+
+        id_p := self.next_id
+        self.next_id += 1
+        hov_p := self.hit(plus_x, y + 2, btn_sz, btn_sz)
+        when hov_p {
+            self.hot_id = id_p
+            when self.mouse_pressed { self.active_id = id_p }
+        }
+        when self.mouse_released && hov_p && self.active_id == id_p {
+            mut nv := *val + step
+            when nv > max_v { nv = max_v }
+            when nv != *val {
+                *val = nv
+                changed = true
+            }
+        }
+        p_bg := when hov_p { self.theme.widget_hover } else { self.theme.widget_bg }
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, plus_x, y + 2, btn_sz, btn_sz, 5, p_bg)
+        draw::stroke_rounded_rect(self.fb, self.bw, self.bh, plus_x, y + 2, btn_sz, btn_sz, 5, self.theme.widget_border)
+        font::draw_text(self.fb, self.bw, self.bh, plus_x + 9, y + 10, "+", self.theme.text, 1)
+
+        self.advance(w, h)
+        return changed
+    }
+
+    pub fun key_value(mut self, key: String, val: String) {
+        w := self.content_width()
+        x := self.cursor_x
+        y := self.cursor_y
+        font::draw_text_s(self.fb, self.bw, self.bh, x, y, &key, self.theme.text_muted, 1)
+        vw := font::text_width_s(&val, 1)
+        font::draw_text_s(self.fb, self.bw, self.bh, x + w - vw, y, &val, self.theme.text, 1)
+        self.advance(w, 12)
+    }
+
+    pub fun spinner(mut self, title: String) {
+        x := self.cursor_x
+        y := self.cursor_y
+        cx := x + 9
+        cy := y + 9
+        phase := ((self.frame_count / 6) % 4) as i32
+        mut i: i32 = 0
+        while i < 4 {
+            ox: i32 = when i == 0 { 0 } else when i == 1 { 5 } else when i == 2 { 0 } else { -5 }
+            oy: i32 = when i == 0 { -5 } else when i == 1 { 0 } else when i == 2 { 5 } else { 0 }
+            col := when i == phase { self.theme.accent } else { self.theme.widget_border }
+            draw::fill_circle(self.fb, self.bw, self.bh, cx + ox, cy + oy, 2, col)
+            i += 1
+        }
+        font::draw_text_s(self.fb, self.bw, self.bh, x + 22, y + 5, &title, self.theme.text_muted, 1)
+        self.advance(self.content_width(), 20)
+    }
+
+    pub fun tabs(mut self, labels: &Vec<String>, active: &mut i32) -> bool {
+        mut changed := false
+        x := self.cursor_x
+        y := self.cursor_y
+        w := self.content_width()
+        count := labels.len() as i32
+        when count <= 0 { return false }
+        bar_h: i32 = 32
+        draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, bar_h, 7, self.theme.widget_bg)
+        tab_w := (w - 4) / count
+        mut i: i32 = 0
+        while i < count {
+            id := self.next_id
+            self.next_id += 1
+            tx := x + 2 + i * tab_w
+            ty := y + 2
+            th := bar_h - 4
+            hovered := self.hit(tx, ty, tab_w, th)
+            when hovered {
+                self.hot_id = id
+                when self.mouse_pressed {
+                    self.active_id = id
+                }
+            }
+            when self.mouse_released && hovered && self.active_id == id {
+                when *active != i {
+                    *active = i
+                    changed = true
+                }
+            }
+            is_sel := *active == i
+            when is_sel {
+                draw::fill_rounded_rect(self.fb, self.bw, self.bh, tx, ty, tab_w, th, 5, self.theme.accent)
+            } else when hovered {
+                draw::fill_rounded_rect(self.fb, self.bw, self.bh, tx, ty, tab_w, th, 5, self.theme.widget_hover)
+            }
+            lbl := labels[i as u64].clone()
+            tw := font::text_width_s(&lbl, 1)
+            tcol := when is_sel { theme::rgb(255, 255, 255) } else { self.theme.text_muted }
+            font::draw_text_s(self.fb, self.bw, self.bh, tx + (tab_w - tw) / 2, ty + (th - 7) / 2, &lbl, tcol, 1)
+            i += 1
+        }
+        self.advance(w, bar_h)
+        return changed
+    }
+
+    pub fun status_bar(mut self, left_text: String, right_text: String) {
+        bh_bar: i32 = 24
+        y := self.bh - bh_bar
+        draw::fill_rect(self.fb, self.bw, self.bh, 0, y, self.bw, bh_bar, self.theme.panel_header)
+        draw::fill_rect(self.fb, self.bw, self.bh, 0, y, self.bw, 1, self.theme.panel_border)
+        font::draw_text_s(self.fb, self.bw, self.bh, 12, y + 8, &left_text, self.theme.text_muted, 1)
+        rw := font::text_width_s(&right_text, 1)
+        font::draw_text_s(self.fb, self.bw, self.bh, self.bw - rw - 12, y + 8, &right_text, self.theme.text_muted, 1)
+    }
+}

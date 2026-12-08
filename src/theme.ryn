@@ -1,0 +1,146 @@
+// Modern color palette and spacing theme for rgui.
+
+pub struct Theme {
+    pub bg: u32,
+    pub panel: u32,
+    pub panel_header: u32,
+    pub panel_border: u32,
+    pub card: u32,
+    pub card_border: u32,
+    pub widget_bg: u32,
+    pub widget_hover: u32,
+    pub widget_active: u32,
+    pub widget_border: u32,
+    pub accent: u32,
+    pub accent_hover: u32,
+    pub accent_active: u32,
+    pub text: u32,
+    pub text_muted: u32,
+    pub success: u32,
+    pub warning: u32,
+    pub danger: u32,
+    pub shadow: u32,
+    pub radius: i32,
+    pub padding: i32,
+    pub spacing: i32,
+}
+
+pub fun rgb(r: u8, g: u8, b: u8) -> u32 {
+    return ((r as u32) << (16 as u32)) | ((g as u32) << (8 as u32)) | (b as u32)
+}
+
+pub fun lerp_color(a: u32, b: u32, t: f64) -> u32 {
+    mut k := t
+    when k < 0.0 { k = 0.0 }
+    when k > 1.0 { k = 1.0 }
+    ar := ((a >> (16 as u32)) & (255 as u32)) as f64
+    ag := ((a >> (8 as u32)) & (255 as u32)) as f64
+    ab := (a & (255 as u32)) as f64
+    br := ((b >> (16 as u32)) & (255 as u32)) as f64
+    bg := ((b >> (8 as u32)) & (255 as u32)) as f64
+    bb := (b & (255 as u32)) as f64
+    rr := (ar + (br - ar) * k) as u32
+    rg := (ag + (bg - ag) * k) as u32
+    rb := (ab + (bb - ab) * k) as u32
+    return (rr << (16 as u32)) | (rg << (8 as u32)) | rb
+}
+
+pub fun blend(dst: u32, src: u32, alpha: i32) -> u32 {
+    when alpha <= 0 { return dst }
+    when alpha >= 255 { return src }
+    a := alpha as u32
+    inv := (255 - alpha) as u32
+    dr := (dst >> (16 as u32)) & (255 as u32)
+    dg := (dst >> (8 as u32)) & (255 as u32)
+    db := dst & (255 as u32)
+    sr := (src >> (16 as u32)) & (255 as u32)
+    sg := (src >> (8 as u32)) & (255 as u32)
+    sb := src & (255 as u32)
+    rr := (sr * a + dr * inv) / (255 as u32)
+    rg := (sg * a + dg * inv) / (255 as u32)
+    rb := (sb * a + db * inv) / (255 as u32)
+    return (rr << (16 as u32)) | (rg << (8 as u32)) | rb
+}
+
+extend Theme {
+    pub fun dark() -> Theme {
+        return Theme {
+            bg: rgb(17, 19, 24),
+            panel: rgb(25, 28, 36),
+            panel_header: rgb(31, 35, 46),
+            panel_border: rgb(48, 54, 70),
+            card: rgb(32, 36, 47),
+            card_border: rgb(52, 59, 76),
+            widget_bg: rgb(42, 47, 61),
+            widget_hover: rgb(54, 61, 79),
+            widget_active: rgb(35, 40, 52),
+            widget_border: rgb(68, 76, 98),
+            accent: rgb(99, 132, 255),
+            accent_hover: rgb(122, 150, 255),
+            accent_active: rgb(78, 108, 224),
+            text: rgb(236, 240, 248),
+            text_muted: rgb(148, 158, 178),
+            success: rgb(62, 207, 142),
+            warning: rgb(245, 179, 66),
+            danger: rgb(242, 95, 92),
+            shadow: rgb(8, 10, 14),
+            radius: 8,
+            padding: 14,
+            spacing: 10,
+        }
+    }
+
+    pub fun midnight() -> Theme {
+        return Theme {
+            bg: rgb(12, 12, 18),
+            panel: rgb(20, 21, 30),
+            panel_header: rgb(26, 28, 40),
+            panel_border: rgb(45, 48, 68),
+            card: rgb(27, 29, 42),
+            card_border: rgb(50, 54, 76),
+            widget_bg: rgb(36, 39, 56),
+            widget_hover: rgb(48, 52, 74),
+            widget_active: rgb(30, 32, 46),
+            widget_border: rgb(66, 72, 102),
+            accent: rgb(168, 118, 255),
+            accent_hover: rgb(186, 145, 255),
+            accent_active: rgb(140, 92, 226),
+            text: rgb(240, 240, 250),
+            text_muted: rgb(146, 150, 174),
+            success: rgb(72, 214, 158),
+            warning: rgb(247, 185, 85),
+            danger: rgb(245, 98, 110),
+            shadow: rgb(6, 6, 10),
+            radius: 10,
+            padding: 14,
+            spacing: 10,
+        }
+    }
+
+    pub fun light() -> Theme {
+        return Theme {
+            bg: rgb(241, 244, 249),
+            panel: rgb(255, 255, 255),
+            panel_header: rgb(247, 249, 252),
+            panel_border: rgb(216, 222, 234),
+            card: rgb(248, 250, 253),
+            card_border: rgb(222, 228, 238),
+            widget_bg: rgb(234, 238, 246),
+            widget_hover: rgb(220, 227, 238),
+            widget_active: rgb(206, 214, 228),
+            widget_border: rgb(194, 203, 218),
+            accent: rgb(59, 114, 246),
+            accent_hover: rgb(82, 132, 252),
+            accent_active: rgb(42, 92, 218),
+            text: rgb(26, 32, 44),
+            text_muted: rgb(104, 116, 138),
+            success: rgb(34, 175, 112),
+            warning: rgb(222, 148, 28),
+            danger: rgb(222, 68, 68),
+            shadow: rgb(180, 188, 204),
+            radius: 8,
+            padding: 14,
+            spacing: 10,
+        }
+    }
+}

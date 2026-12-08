@@ -1,0 +1,617 @@
+// Crisp 5x7 ASCII bitmap font (ASCII 32..126) for rgui.
+
+fun glyph_col(ch: u8, col: i32) -> u8 {
+    c := ch as i32
+    // Space (32) .. '/' (47)
+    when c == 32 { return 0 as u8 }
+    when c == 33 {
+        when col == 2 { return 95 as u8 }
+        return 0 as u8
+    }
+    when c == 34 {
+        when col == 1 || col == 3 { return 7 as u8 }
+        return 0 as u8
+    }
+    when c == 35 {
+        when col == 1 || col == 3 { return 127 as u8 }
+        return 20 as u8
+    }
+    when c == 36 {
+        when col == 0 { return 36 as u8 }
+        when col == 1 { return 42 as u8 }
+        when col == 2 { return 127 as u8 }
+        when col == 3 { return 42 as u8 }
+        return 18 as u8
+    }
+    when c == 37 {
+        when col == 0 { return 35 as u8 }
+        when col == 1 { return 19 as u8 }
+        when col == 2 { return 8 as u8 }
+        when col == 3 { return 100 as u8 }
+        return 98 as u8
+    }
+    when c == 38 {
+        when col == 0 { return 54 as u8 }
+        when col == 1 { return 73 as u8 }
+        when col == 2 { return 85 as u8 }
+        when col == 3 { return 34 as u8 }
+        return 80 as u8
+    }
+    when c == 39 {
+        when col == 2 { return 7 as u8 }
+        return 0 as u8
+    }
+    when c == 40 {
+        when col == 1 { return 28 as u8 }
+        when col == 2 { return 34 as u8 }
+        when col == 3 { return 65 as u8 }
+        return 0 as u8
+    }
+    when c == 41 {
+        when col == 1 { return 65 as u8 }
+        when col == 2 { return 34 as u8 }
+        when col == 3 { return 28 as u8 }
+        return 0 as u8
+    }
+    when c == 42 {
+        when col == 0 || col == 4 { return 20 as u8 }
+        when col == 1 || col == 3 { return 8 as u8 }
+        return 62 as u8
+    }
+    when c == 43 {
+        when col == 2 { return 62 as u8 }
+        when col >= 1 && col <= 3 { return 8 as u8 }
+        return 0 as u8
+    }
+    when c == 44 {
+        when col == 1 { return 80 as u8 }
+        when col == 2 { return 48 as u8 }
+        return 0 as u8
+    }
+    when c == 45 {
+        when col >= 1 && col <= 3 { return 8 as u8 }
+        return 0 as u8
+    }
+    when c == 46 {
+        when col == 2 { return 96 as u8 }
+        return 0 as u8
+    }
+    when c == 47 {
+        when col == 0 { return 32 as u8 }
+        when col == 1 { return 16 as u8 }
+        when col == 2 { return 8 as u8 }
+        when col == 3 { return 4 as u8 }
+        return 2 as u8
+    }
+    // '0' (48) .. '9' (57)
+    when c == 48 {
+        when col == 0 || col == 4 { return 62 as u8 }
+        when col == 1 { return 81 as u8 }
+        when col == 2 { return 73 as u8 }
+        return 69 as u8
+    }
+    when c == 49 {
+        when col == 1 { return 66 as u8 }
+        when col == 2 { return 127 as u8 }
+        when col == 3 { return 64 as u8 }
+        return 0 as u8
+    }
+    when c == 50 {
+        when col == 0 { return 66 as u8 }
+        when col == 1 { return 97 as u8 }
+        when col == 2 { return 81 as u8 }
+        when col == 3 { return 73 as u8 }
+        return 70 as u8
+    }
+    when c == 51 {
+        when col == 0 { return 33 as u8 }
+        when col == 1 { return 65 as u8 }
+        when col == 2 { return 69 as u8 }
+        when col == 3 { return 75 as u8 }
+        return 49 as u8
+    }
+    when c == 52 {
+        when col == 0 { return 24 as u8 }
+        when col == 1 { return 20 as u8 }
+        when col == 2 { return 18 as u8 }
+        when col == 3 { return 127 as u8 }
+        return 16 as u8
+    }
+    when c == 53 {
+        when col == 0 { return 39 as u8 }
+        when col == 1 || col == 2 { return 69 as u8 }
+        when col == 3 { return 69 as u8 }
+        return 57 as u8
+    }
+    when c == 54 {
+        when col == 0 { return 60 as u8 }
+        when col == 1 || col == 2 || col == 3 { return 74 as u8 }
+        when col == 4 { return 48 as u8 }
+        return 0 as u8
+    }
+    when c == 55 {
+        when col == 0 { return 1 as u8 }
+        when col == 1 { return 113 as u8 }
+        when col == 2 { return 9 as u8 }
+        when col == 3 { return 5 as u8 }
+        return 3 as u8
+    }
+    when c == 56 {
+        when col == 0 || col == 4 { return 54 as u8 }
+        return 73 as u8
+    }
+    when c == 57 {
+        when col == 0 { return 6 as u8 }
+        when col == 1 || col == 2 || col == 3 { return 73 as u8 }
+        return 62 as u8
+    }
+    // ':' (58) .. '@' (64)
+    when c == 58 {
+        when col == 2 { return 54 as u8 }
+        return 0 as u8
+    }
+    when c == 59 {
+        when col == 1 { return 86 as u8 }
+        when col == 2 { return 54 as u8 }
+        return 0 as u8
+    }
+    when c == 60 {
+        when col == 1 { return 8 as u8 }
+        when col == 2 { return 20 as u8 }
+        when col == 3 { return 34 as u8 }
+        return 0 as u8
+    }
+    when c == 61 {
+        when col >= 1 && col <= 3 { return 20 as u8 }
+        return 0 as u8
+    }
+    when c == 62 {
+        when col == 1 { return 34 as u8 }
+        when col == 2 { return 20 as u8 }
+        when col == 3 { return 8 as u8 }
+        return 0 as u8
+    }
+    when c == 63 {
+        when col == 0 { return 2 as u8 }
+        when col == 1 { return 1 as u8 }
+        when col == 2 { return 81 as u8 }
+        when col == 3 { return 9 as u8 }
+        return 6 as u8
+    }
+    when c == 64 {
+        when col == 0 { return 62 as u8 }
+        when col == 1 { return 65 as u8 }
+        when col == 2 { return 93 as u8 }
+        when col == 3 { return 85 as u8 }
+        return 30 as u8
+    }
+    // 'A' (65) .. 'Z' (90)
+    when c == 65 {
+        when col == 0 || col == 4 { return 124 as u8 }
+        when col == 1 || col == 3 { return 18 as u8 }
+        return 17 as u8
+    }
+    when c == 66 {
+        when col == 0 { return 127 as u8 }
+        when col >= 1 && col <= 3 { return 73 as u8 }
+        return 54 as u8
+    }
+    when c == 67 {
+        when col == 0 { return 62 as u8 }
+        when col >= 1 && col <= 3 { return 65 as u8 }
+        return 34 as u8
+    }
+    when c == 68 {
+        when col == 0 { return 127 as u8 }
+        when col == 1 || col == 2 { return 65 as u8 }
+        when col == 3 { return 34 as u8 }
+        return 28 as u8
+    }
+    when c == 69 {
+        when col == 0 { return 127 as u8 }
+        when col >= 1 && col <= 3 { return 73 as u8 }
+        return 65 as u8
+    }
+    when c == 70 {
+        when col == 0 { return 127 as u8 }
+        when col >= 1 && col <= 3 { return 9 as u8 }
+        return 1 as u8
+    }
+    when c == 71 {
+        when col == 0 { return 62 as u8 }
+        when col == 1 { return 65 as u8 }
+        when col == 2 { return 73 as u8 }
+        when col == 3 { return 73 as u8 }
+        return 122 as u8
+    }
+    when c == 72 {
+        when col == 0 || col == 4 { return 127 as u8 }
+        return 8 as u8
+    }
+    when c == 73 {
+        when col == 1 || col == 3 { return 65 as u8 }
+        when col == 2 { return 127 as u8 }
+        return 0 as u8
+    }
+    when c == 74 {
+        when col == 0 { return 32 as u8 }
+        when col == 1 { return 64 as u8 }
+        when col == 2 { return 65 as u8 }
+        when col == 3 { return 63 as u8 }
+        return 1 as u8
+    }
+    when c == 75 {
+        when col == 0 { return 127 as u8 }
+        when col == 1 { return 8 as u8 }
+        when col == 2 { return 20 as u8 }
+        when col == 3 { return 34 as u8 }
+        return 65 as u8
+    }
+    when c == 76 {
+        when col == 0 { return 127 as u8 }
+        return 64 as u8
+    }
+    when c == 77 {
+        when col == 0 || col == 4 { return 127 as u8 }
+        when col == 1 || col == 3 { return 2 as u8 }
+        return 12 as u8
+    }
+    when c == 78 {
+        when col == 0 || col == 4 { return 127 as u8 }
+        when col == 1 { return 4 as u8 }
+        when col == 2 { return 8 as u8 }
+        return 16 as u8
+    }
+    when c == 79 {
+        when col == 0 || col == 4 { return 62 as u8 }
+        return 65 as u8
+    }
+    when c == 80 {
+        when col == 0 { return 127 as u8 }
+        when col >= 1 && col <= 3 { return 9 as u8 }
+        return 6 as u8
+    }
+    when c == 81 {
+        when col == 0 { return 62 as u8 }
+        when col == 1 { return 65 as u8 }
+        when col == 2 { return 81 as u8 }
+        when col == 3 { return 33 as u8 }
+        return 94 as u8
+    }
+    when c == 82 {
+        when col == 0 { return 127 as u8 }
+        when col == 1 { return 9 as u8 }
+        when col == 2 { return 25 as u8 }
+        when col == 3 { return 41 as u8 }
+        return 70 as u8
+    }
+    when c == 83 {
+        when col == 0 { return 38 as u8 }
+        when col >= 1 && col <= 3 { return 73 as u8 }
+        return 50 as u8
+    }
+    when c == 84 {
+        when col == 2 { return 127 as u8 }
+        return 1 as u8
+    }
+    when c == 85 {
+        when col == 0 || col == 4 { return 63 as u8 }
+        return 64 as u8
+    }
+    when c == 86 {
+        when col == 0 || col == 4 { return 31 as u8 }
+        when col == 1 || col == 3 { return 32 as u8 }
+        return 64 as u8
+    }
+    when c == 87 {
+        when col == 0 || col == 4 { return 63 as u8 }
+        when col == 1 || col == 3 { return 64 as u8 }
+        return 56 as u8
+    }
+    when c == 88 {
+        when col == 0 || col == 4 { return 99 as u8 }
+        when col == 1 || col == 3 { return 20 as u8 }
+        return 8 as u8
+    }
+    when c == 89 {
+        when col == 0 || col == 4 { return 7 as u8 }
+        when col == 1 || col == 3 { return 8 as u8 }
+        return 112 as u8
+    }
+    when c == 90 {
+        when col == 0 { return 97 as u8 }
+        when col == 1 { return 81 as u8 }
+        when col == 2 { return 73 as u8 }
+        when col == 3 { return 69 as u8 }
+        return 67 as u8
+    }
+    // '[' (91) .. '`' (96)
+    when c == 91 {
+        when col == 1 { return 127 as u8 }
+        when col == 2 { return 65 as u8 }
+        return 0 as u8
+    }
+    when c == 92 {
+        when col == 0 { return 2 as u8 }
+        when col == 1 { return 4 as u8 }
+        when col == 2 { return 8 as u8 }
+        when col == 3 { return 16 as u8 }
+        return 32 as u8
+    }
+    when c == 93 {
+        when col == 2 { return 65 as u8 }
+        when col == 3 { return 127 as u8 }
+        return 0 as u8
+    }
+    when c == 94 {
+        when col == 1 || col == 3 { return 2 as u8 }
+        when col == 2 { return 1 as u8 }
+        return 0 as u8
+    }
+    when c == 95 { return 64 as u8 }
+    when c == 96 {
+        when col == 1 { return 1 as u8 }
+        when col == 2 { return 2 as u8 }
+        return 0 as u8
+    }
+    // 'a' (97) .. 'z' (122)
+    when c == 97 {
+        when col == 0 { return 32 as u8 }
+        when col == 1 || col == 2 { return 84 as u8 }
+        when col == 3 { return 84 as u8 }
+        return 120 as u8
+    }
+    when c == 98 {
+        when col == 0 { return 127 as u8 }
+        when col == 1 { return 72 as u8 }
+        when col == 2 || col == 3 { return 68 as u8 }
+        return 56 as u8
+    }
+    when c == 99 {
+        when col == 0 { return 56 as u8 }
+        when col >= 1 && col <= 3 { return 68 as u8 }
+        return 40 as u8
+    }
+    when c == 100 {
+        when col == 0 { return 56 as u8 }
+        when col == 1 || col == 2 { return 68 as u8 }
+        when col == 3 { return 72 as u8 }
+        return 127 as u8
+    }
+    when c == 101 {
+        when col == 0 { return 56 as u8 }
+        when col >= 1 && col <= 3 { return 84 as u8 }
+        return 24 as u8
+    }
+    when c == 102 {
+        when col == 0 { return 8 as u8 }
+        when col == 1 { return 126 as u8 }
+        when col == 2 { return 9 as u8 }
+        when col == 3 { return 1 as u8 }
+        return 2 as u8
+    }
+    when c == 103 {
+        when col == 0 { return 12 as u8 }
+        when col >= 1 && col <= 3 { return 82 as u8 }
+        return 62 as u8
+    }
+    when c == 104 {
+        when col == 0 { return 127 as u8 }
+        when col == 1 { return 8 as u8 }
+        when col == 2 || col == 3 { return 4 as u8 }
+        return 120 as u8
+    }
+    when c == 105 {
+        when col == 1 { return 68 as u8 }
+        when col == 2 { return 125 as u8 }
+        when col == 3 { return 64 as u8 }
+        return 0 as u8
+    }
+    when c == 106 {
+        when col == 1 { return 32 as u8 }
+        when col == 2 { return 64 as u8 }
+        when col == 3 { return 68 as u8 }
+        when col == 4 { return 61 as u8 }
+        return 0 as u8
+    }
+    when c == 107 {
+        when col == 0 { return 127 as u8 }
+        when col == 1 { return 16 as u8 }
+        when col == 2 { return 40 as u8 }
+        when col == 3 { return 68 as u8 }
+        return 0 as u8
+    }
+    when c == 108 {
+        when col == 1 { return 65 as u8 }
+        when col == 2 { return 127 as u8 }
+        when col == 3 { return 64 as u8 }
+        return 0 as u8
+    }
+    when c == 109 {
+        when col == 0 || col == 4 { return 124 as u8 }
+        when col == 1 || col == 3 { return 4 as u8 }
+        return 24 as u8
+    }
+    when c == 110 {
+        when col == 0 { return 124 as u8 }
+        when col == 1 { return 8 as u8 }
+        when col == 2 || col == 3 { return 4 as u8 }
+        return 120 as u8
+    }
+    when c == 111 {
+        when col == 0 || col == 4 { return 56 as u8 }
+        return 68 as u8
+    }
+    when c == 112 {
+        when col == 0 { return 124 as u8 }
+        when col >= 1 && col <= 3 { return 20 as u8 }
+        return 8 as u8
+    }
+    when c == 113 {
+        when col == 0 { return 8 as u8 }
+        when col >= 1 && col <= 3 { return 20 as u8 }
+        return 124 as u8
+    }
+    when c == 114 {
+        when col == 0 { return 124 as u8 }
+        when col == 1 { return 8 as u8 }
+        when col == 2 || col == 3 { return 4 as u8 }
+        return 8 as u8
+    }
+    when c == 115 {
+        when col == 0 { return 72 as u8 }
+        when col >= 1 && col <= 3 { return 84 as u8 }
+        return 32 as u8
+    }
+    when c == 116 {
+        when col == 0 { return 4 as u8 }
+        when col == 1 { return 63 as u8 }
+        when col == 2 || col == 3 { return 68 as u8 }
+        return 32 as u8
+    }
+    when c == 117 {
+        when col == 0 || col == 3 { return 60 as u8 }
+        when col == 1 || col == 2 { return 64 as u8 }
+        return 124 as u8
+    }
+    when c == 118 {
+        when col == 0 || col == 4 { return 28 as u8 }
+        when col == 1 || col == 3 { return 32 as u8 }
+        return 64 as u8
+    }
+    when c == 119 {
+        when col == 0 || col == 4 { return 60 as u8 }
+        when col == 1 || col == 3 { return 64 as u8 }
+        return 48 as u8
+    }
+    when c == 120 {
+        when col == 0 || col == 4 { return 68 as u8 }
+        when col == 1 || col == 3 { return 40 as u8 }
+        return 16 as u8
+    }
+    when c == 121 {
+        when col == 0 { return 12 as u8 }
+        when col == 1 || col == 3 { return 80 as u8 }
+        when col == 2 { return 80 as u8 }
+        return 60 as u8
+    }
+    when c == 122 {
+        when col == 0 { return 68 as u8 }
+        when col == 1 { return 100 as u8 }
+        when col == 2 { return 84 as u8 }
+        when col == 3 { return 76 as u8 }
+        return 68 as u8
+    }
+    // '{' (123) .. '~' (126)
+    when c == 123 {
+        when col == 1 { return 8 as u8 }
+        when col == 2 { return 54 as u8 }
+        when col == 3 { return 65 as u8 }
+        return 0 as u8
+    }
+    when c == 124 {
+        when col == 2 { return 127 as u8 }
+        return 0 as u8
+    }
+    when c == 125 {
+        when col == 1 { return 65 as u8 }
+        when col == 2 { return 54 as u8 }
+        when col == 3 { return 8 as u8 }
+        return 0 as u8
+    }
+    when c == 126 {
+        when col == 0 || col == 2 { return 8 as u8 }
+        when col == 1 { return 4 as u8 }
+        when col == 3 || col == 4 { return 16 as u8 }
+        return 4 as u8
+    }
+    return 0 as u8
+}
+
+pub fun text_width(text: str, scale: i32) -> i32 {
+    len := text.len() as i32
+    when len <= 0 { return 0 }
+    return len * (6 * scale) - scale
+}
+
+pub fun text_width_s(text: &String, scale: i32) -> i32 {
+    len := text.len() as i32
+    when len <= 0 { return 0 }
+    return len * (6 * scale) - scale
+}
+
+pub fun text_height(scale: i32) -> i32 => 7 * scale
+
+pub fun draw_text(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, text: str, color: u32, scale: i32) {
+    mut cx := x
+    mut i: u64 = 0
+    while i < text.len() {
+        ch := text.byte_at(i)
+        mut col: i32 = 0
+        while col < 5 {
+            bits := glyph_col(ch, col) as i32
+            mut row: i32 = 0
+            while row < 7 {
+                when (bits & (1 << (row as u32))) != 0 {
+                    mut sy: i32 = 0
+                    while sy < scale {
+                        py := y + row * scale + sy
+                        when py >= 0 && py < bh {
+                            mut sx: i32 = 0
+                            while sx < scale {
+                                px := cx + col * scale + sx
+                                when px >= 0 && px < bw {
+                                    ptr := ((fb as u64) + (((py * bw + px) * 4) as u64)) as *u32
+                                    *ptr = color
+                                }
+                                sx += 1
+                            }
+                        }
+                        sy += 1
+                    }
+                }
+                row += 1
+            }
+            col += 1
+        }
+        cx += 6 * scale
+        i += 1
+    }
+}
+
+pub fun draw_text_s(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, text: &String, color: u32, scale: i32) {
+    mut cx := x
+    mut i: u64 = 0
+    while i < text.len() {
+        ch := text.byte_at(i)
+        mut col: i32 = 0
+        while col < 5 {
+            bits := glyph_col(ch, col) as i32
+            mut row: i32 = 0
+            while row < 7 {
+                when (bits & (1 << (row as u32))) != 0 {
+                    mut sy: i32 = 0
+                    while sy < scale {
+                        py := y + row * scale + sy
+                        when py >= 0 && py < bh {
+                            mut sx: i32 = 0
+                            while sx < scale {
+                                px := cx + col * scale + sx
+                                when px >= 0 && px < bw {
+                                    ptr := ((fb as u64) + (((py * bw + px) * 4) as u64)) as *u32
+                                    *ptr = color
+                                }
+                                sx += 1
+                            }
+                        }
+                        sy += 1
+                    }
+                }
+                row += 1
+            }
+            col += 1
+        }
+        cx += 6 * scale
+        i += 1
+    }
+}

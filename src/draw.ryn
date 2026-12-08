@@ -1,0 +1,245 @@
+// Direct 32-bit ARGB framebuffer painter for rgui with rounded rects, shadows, gradients & AA circles.
+
+use rgui::theme
+
+pub fun put_pixel(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, color: u32) {
+    when x < 0 || y < 0 || x >= bw || y >= bh { return }
+    ptr := ((fb as u64) + (((y * bw + x) * 4) as u64)) as *u32
+    *ptr = color
+}
+
+pub fun blend_pixel(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, color: u32, alpha: i32) {
+    when x < 0 || y < 0 || x >= bw || y >= bh { return }
+    when alpha <= 0 { return }
+    ptr := ((fb as u64) + (((y * bw + x) * 4) as u64)) as *u32
+    when alpha >= 255 {
+        *ptr = color
+        return
+    }
+    *ptr = theme::blend(*ptr, color, alpha)
+}
+
+pub fun fill_rect(fb: *u8, bw: i32, bh: i32, rx: i32, ry: i32, rw: i32, rh: i32, color: u32) {
+    mut x0 := rx
+    mut y0 := ry
+    mut x1 := rx + rw
+    mut y1 := ry + rh
+    when x0 < 0 { x0 = 0 }
+    when y0 < 0 { y0 = 0 }
+    when x1 > bw { x1 = bw }
+    when y1 > bh { y1 = bh }
+    mut y := y0
+    while y < y1 {
+        mut x := x0
+        while x < x1 {
+            ptr := ((fb as u64) + (((y * bw + x) * 4) as u64)) as *u32
+            *ptr = color
+            x += 1
+        }
+        y += 1
+    }
+}
+
+pub fun fill_rect_alpha(fb: *u8, bw: i32, bh: i32, rx: i32, ry: i32, rw: i32, rh: i32, color: u32, alpha: i32) {
+    when alpha <= 0 { return }
+    when alpha >= 255 {
+        fill_rect(fb, bw, bh, rx, ry, rw, rh, color)
+        return
+    }
+    mut x0 := rx
+    mut y0 := ry
+    mut x1 := rx + rw
+    mut y1 := ry + rh
+    when x0 < 0 { x0 = 0 }
+    when y0 < 0 { y0 = 0 }
+    when x1 > bw { x1 = bw }
+    when y1 > bh { y1 = bh }
+    mut y := y0
+    while y < y1 {
+        mut x := x0
+        while x < x1 {
+            ptr := ((fb as u64) + (((y * bw + x) * 4) as u64)) as *u32
+            *ptr = theme::blend(*ptr, color, alpha)
+            x += 1
+        }
+        y += 1
+    }
+}
+
+fun corner_alpha(dx: i32, dy: i32, r: i32) -> i32 {
+    dist_sq := dx * dx + dy * dy
+    r_outer := (r + 1) * (r + 1)
+    when dist_sq >= r_outer { return 0 }
+    r_inner := r * r
+    when dist_sq <= r_inner { return 255 }
+    span := r_outer - r_inner
+    when span <= 0 { return 255 }
+    return ((r_outer - dist_sq) * 255) / span
+}
+
+pub fun fill_rounded_rect(fb: *u8, bw: i32, bh: i32, rx: i32, ry: i32, rw: i32, rh: i32, radius: i32, color: u32) {
+    when rw <= 0 || rh <= 0 { return }
+    mut r := radius
+    when r * 2 > rw { r = rw / 2 }
+    when r * 2 > rh { r = rh / 2 }
+    when r <= 0 {
+        fill_rect(fb, bw, bh, rx, ry, rw, rh, color)
+        return
+    }
+    // Center band + top/bottom inner bands
+    fill_rect(fb, bw, bh, rx + r, ry, rw - 2 * r, rh, color)
+    fill_rect(fb, bw, bh, rx, ry + r, r, rh - 2 * r, color)
+    fill_rect(fb, bw, bh, rx + rw - r, ry + r, r, rh - 2 * r, color)
+
+    // 4 rounded corners with anti-aliasing
+    mut cy: i32 = 0
+    while cy < r {
+        dy := r - 1 - cy
+        mut cx: i32 = 0
+        while cx < r {
+            dx := r - 1 - cx
+            a := corner_alpha(dx, dy, r - 1)
+            when a > 0 {
+                blend_pixel(fb, bw, bh, rx + cx, ry + cy, color, a)
+                blend_pixel(fb, bw, bh, rx + rw - 1 - cx, ry + cy, color, a)
+                blend_pixel(fb, bw, bh, rx + cx, ry + rh - 1 - cy, color, a)
+                blend_pixel(fb, bw, bh, rx + rw - 1 - cx, ry + rh - 1 - cy, color, a)
+            }
+            cx += 1
+        }
+        cy += 1
+    }
+}
+
+pub fun fill_rounded_gradient_v(fb: *u8, bw: i32, bh: i32, rx: i32, ry: i32, rw: i32, rh: i32, radius: i32, top_color: u32, bottom_color: u32) {
+    when rw <= 0 || rh <= 0 { return }
+    mut r := radius
+    when r * 2 > rw { r = rw / 2 }
+    when r * 2 > rh { r = rh / 2 }
+    mut y: i32 = 0
+    while y < rh {
+        py := ry + y
+        when py >= 0 && py < bh {
+            t := (y as f64) / (rh as f64)
+            col := theme::lerp_color(top_color, bottom_color, t)
+            mut inset: i32 = 0
+            when y < r {
+                dy := r - 1 - y
+                mut cx: i32 = 0
+                while cx < r {
+                    dx := r - 1 - cx
+                    a := corner_alpha(dx, dy, r - 1)
+                    when a > 0 {
+                        blend_pixel(fb, bw, bh, rx + cx, py, col, a)
+                        blend_pixel(fb, bw, bh, rx + rw - 1 - cx, py, col, a)
+                    }
+                    cx += 1
+                }
+                inset = r
+            } else when y >= rh - r {
+                dy := y - (rh - r)
+                mut cx: i32 = 0
+                while cx < r {
+                    dx := r - 1 - cx
+                    a := corner_alpha(dx, dy, r - 1)
+                    when a > 0 {
+                        blend_pixel(fb, bw, bh, rx + cx, py, col, a)
+                        blend_pixel(fb, bw, bh, rx + rw - 1 - cx, py, col, a)
+                    }
+                    cx += 1
+                }
+                inset = r
+            }
+            fill_rect(fb, bw, bh, rx + inset, py, rw - 2 * inset, 1, col)
+        }
+        y += 1
+    }
+}
+
+pub fun stroke_rounded_rect(fb: *u8, bw: i32, bh: i32, rx: i32, ry: i32, rw: i32, rh: i32, radius: i32, color: u32) {
+    when rw <= 1 || rh <= 1 { return }
+    mut r := radius
+    when r * 2 > rw { r = rw / 2 }
+    when r * 2 > rh { r = rh / 2 }
+    when r < 0 { r = 0 }
+    // Straight edges
+    fill_rect(fb, bw, bh, rx + r, ry, rw - 2 * r, 1, color)
+    fill_rect(fb, bw, bh, rx + r, ry + rh - 1, rw - 2 * r, 1, color)
+    fill_rect(fb, bw, bh, rx, ry + r, 1, rh - 2 * r, color)
+    fill_rect(fb, bw, bh, rx + rw - 1, ry + r, 1, rh - 2 * r, color)
+    when r <= 0 { return }
+    mut cy: i32 = 0
+    while cy < r {
+        dy := r - 1 - cy
+        mut cx: i32 = 0
+        while cx < r {
+            dx := r - 1 - cx
+            d2 := dx * dx + dy * dy
+            r_out := (r - 1) * (r - 1)
+            r_in := (r - 2) * (r - 2)
+            when d2 <= r_out + r && d2 >= r_in - r {
+                a := corner_alpha(dx, dy, r - 1)
+                when a > 0 {
+                    blend_pixel(fb, bw, bh, rx + cx, ry + cy, color, a)
+                    blend_pixel(fb, bw, bh, rx + rw - 1 - cx, ry + cy, color, a)
+                    blend_pixel(fb, bw, bh, rx + cx, ry + rh - 1 - cy, color, a)
+                    blend_pixel(fb, bw, bh, rx + rw - 1 - cx, ry + rh - 1 - cy, color, a)
+                }
+            }
+            cx += 1
+        }
+        cy += 1
+    }
+}
+
+pub fun draw_shadow(fb: *u8, bw: i32, bh: i32, rx: i32, ry: i32, rw: i32, rh: i32, radius: i32, shadow_color: u32) {
+    fill_rect_alpha(fb, bw, bh, rx + 2, ry + 4, rw, rh, shadow_color, 55)
+    fill_rect_alpha(fb, bw, bh, rx + 4, ry + 7, rw - 2, rh - 2, shadow_color, 30)
+}
+
+pub fun fill_circle(fb: *u8, bw: i32, bh: i32, cx: i32, cy: i32, r: i32, color: u32) {
+    mut dy := -r - 1
+    while dy <= r + 1 {
+        mut dx := -r - 1
+        while dx <= r + 1 {
+            d2 := dx * dx + dy * dy
+            r2 := r * r
+            r_out := (r + 1) * (r + 1)
+            when d2 <= r2 {
+                put_pixel(fb, bw, bh, cx + dx, cy + dy, color)
+            } else when d2 < r_out {
+                a := ((r_out - d2) * 255) / (r_out - r2)
+                blend_pixel(fb, bw, bh, cx + dx, cy + dy, color, a)
+            }
+            dx += 1
+        }
+        dy += 1
+    }
+}
+
+pub fun draw_line(fb: *u8, bw: i32, bh: i32, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
+    mut dx := x1 - x0
+    when dx < 0 { dx = -dx }
+    mut dy := y1 - y0
+    when dy < 0 { dy = -dy }
+    mut sx: i32 = -1
+    when x0 < x1 { sx = 1 }
+    mut sy: i32 = -1
+    when y0 < y1 { sy = 1 }
+    mut err := dx - dy
+    mut x := x0
+    mut y := y0
+    loop {
+        put_pixel(fb, bw, bh, x, y, color)
+        when x == x1 && y == y1 { break }
+        e2 := 2 * err
+        when e2 > -dy {
+            err -= dy
+            x += sx
+        }
+        when e2 < dx {
+            err += dx
+            y += sy
+        }
+    }
+}

@@ -1,0 +1,142 @@
+// Interactive rgui demo — showcases panels, tabs, sliders, toggles, checkboxes, radio, cycle, text_edit, sparkline & themes.
+
+use rgui::ui
+use rgui::theme
+use rgui::draw
+
+fun main() {
+    mut gui := ui::Ui::open("rgui — Immediate Mode GUI for Ryn", 880, 600)
+    mut tab: i32 = 0
+    mut vsync := true
+    mut shadows := true
+    mut bloom := false
+    mut adv_open := true
+    mut speed: f64 = 42.5
+    mut scale: i32 = 2
+    mut quality: i32 = 1
+    mut theme_idx: i32 = 0
+    mut clicks: i32 = 0
+    mut active_item: i32 = 0
+    mut progress: f64 = 0.65
+    mut orb_color: u32 = theme::rgb(99, 132, 255)
+    mut win_x: i32 = 440
+    mut win_y: i32 = 20
+    mut title_input: String = "Orbital Core"
+
+    tab_names: Vec<String> = ["Controls", "Theme", "About"]
+    qualities: Vec<String> = ["Low", "Medium", "High", "Ultra"]
+    mut samples: Vec<f64> = [12.0, 18.0, 15.0, 26.0, 31.0, 24.0, 40.0, 38.0, 42.5]
+
+    while gui.begin_frame() {
+        // Left control panel
+        gui.begin_panel("rgui Inspector", 20, 20, 400, 540)
+        gui.tabs(&tab_names, &mut tab)
+        gui.spacing(2)
+
+        when tab == 0 {
+            gui.text_edit("Enter label...", &mut title_input)
+            when gui.slider("Move Speed", &mut speed, 0.0, 100.0) {
+                samples.push(speed)
+                when samples.len() > 24 {
+                    _ := samples.take(0)
+                }
+            }
+            gui.slider_i32("Render Scale", &mut scale, 1, 8)
+            gui.stepper("Chunk Radius", &mut scale, 1, 1, 16)
+            gui.cycle("Quality", &qualities, &mut quality)
+            gui.progress("Chunk Load", progress)
+
+            when gui.collapsing("Rendering Flags", &mut adv_open) {
+                gui.checkbox("Enable VSync", &mut vsync)
+                gui.checkbox("Soft Shadows", &mut shadows)
+                gui.toggle("HDR Bloom", &mut bloom)
+            }
+
+            gui.begin_row()
+            when gui.primary_button("Pulse +10%") {
+                clicks += 1
+                progress += 0.1
+                when progress > 1.0 { progress = 0.0 }
+                gui.toast("Progress boosted!", gui.theme.success)
+            }
+            gui.tooltip("Boosts chunk progress by 10%")
+            when gui.button("Reset") {
+                speed = 42.5
+                scale = 2
+                progress = 0.65
+                clicks = 0
+            }
+            when gui.danger_button("Zero") {
+                progress = 0.0
+            }
+            gui.end_row()
+        } else when tab == 1 {
+            gui.heading("Appearance")
+            gui.muted("Pick a built-in palette:")
+            gui.separator()
+            when gui.radio("Dark (Default)", &mut theme_idx, 0) {
+                gui.set_theme(theme::Theme::dark())
+            }
+            when gui.radio("Midnight (Violet)", &mut theme_idx, 1) {
+                gui.set_theme(theme::Theme::midnight())
+            }
+            when gui.radio("Light", &mut theme_idx, 2) {
+                gui.set_theme(theme::Theme::light())
+            }
+        } else {
+            gui.heading("rgui 0.1.0")
+            gui.label("Built in pure Ryn on std::canvas.")
+            gui.muted("Zero GC, rounded AA shapes, immediate mode.")
+            gui.separator()
+            gui.begin_row()
+            gui.badge("Pure Ryn", gui.theme.accent)
+            gui.badge("Immediate Mode", gui.theme.success)
+            gui.end_row()
+            gui.separator()
+            gui.key_value("Backend", "std::canvas ARGB")
+            gui.key_value("Font", "5x7 Bitmap")
+            gui.spinner("Syncing telemetry...")
+            gui.separator()
+            when gui.selectable("Scene: Main World", active_item == 0) { active_item = 0 }
+            when gui.selectable("Scene: Nether", active_item == 1) { active_item = 1 }
+        }
+        gui.end_panel()
+
+        // Right draggable floating window
+        gui.begin_window(title_input.clone(), &mut win_x, &mut win_y, 420, 540)
+        gui.begin_row()
+        gui.badge("Clicks: {clicks}", gui.theme.accent)
+        when vsync {
+            gui.badge("VSync ON", gui.theme.success)
+        } else {
+            gui.badge("VSync OFF", gui.theme.warning)
+        }
+        gui.badge(qualities[quality as u64].clone(), gui.theme.accent_hover)
+        gui.end_row()
+
+        gui.sparkline("Speed History", &samples, 100.0, orb_color)
+        gui.bar_chart("Bar Telemetry", &samples, 100.0, orb_color)
+        gui.color_picker("Orb Tint", &mut orb_color)
+
+        px := win_x + 20
+        py := win_y + 290
+        pw: i32 = 380
+        ph: i32 = 230
+        draw::fill_rounded_rect(gui.fb, gui.bw, gui.bh, px, py, pw, ph, 10, gui.theme.card)
+        draw::stroke_rounded_rect(gui.fb, gui.bw, gui.bh, px, py, pw, ph, 10, gui.theme.card_border)
+
+        cx := px + pw / 2
+        cy := py + ph / 2
+        r := 20 + ((speed * 0.6) as i32)
+        when shadows {
+            draw::fill_circle(gui.fb, gui.bw, gui.bh, cx + 6, cy + 8, r, gui.theme.shadow)
+        }
+        final_orb := when bloom { theme::lerp_color(orb_color, theme::rgb(255, 255, 255), 0.25) } else { orb_color }
+        draw::fill_circle(gui.fb, gui.bw, gui.bh, cx, cy, r, final_orb)
+        gui.end_window()
+
+        gui.status_bar("rgui 0.1.0 — Ready", "Mouse: {gui.mouse_x}, {gui.mouse_y}")
+        gui.end_frame()
+    }
+    gui.close()
+}
