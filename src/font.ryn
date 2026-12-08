@@ -580,6 +580,11 @@ pub fun draw_text(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, text: str, color: u
 }
 
 pub fun draw_text_s(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, text: &String, color: u32, scale: i32) {
+    draw_text_s_clip(fb, bw, bh, x, y, text, color, scale, 0, bh)
+}
+
+pub fun draw_text_s_clip(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, text: &String, color: u32, scale: i32, cy0: i32, cy1: i32) {
+    when y + 7 * scale <= cy0 || y >= cy1 { return }
     mut cx := x
     mut i: u64 = 0
     while i < text.len() {
@@ -593,7 +598,7 @@ pub fun draw_text_s(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, text: &String, co
                     mut sy: i32 = 0
                     while sy < scale {
                         py := y + row * scale + sy
-                        when py >= 0 && py < bh {
+                        when py >= 0 && py < bh && py >= cy0 && py < cy1 {
                             mut sx: i32 = 0
                             while sx < scale {
                                 px := cx + col * scale + sx

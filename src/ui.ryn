@@ -1,6 +1,7 @@
 // Immediate-mode GUI (egui-style) built on std::canvas and direct ARGB rendering.
 
 use std::canvas
+use std::time
 use rgui::theme
 use rgui::font
 use rgui::draw
@@ -103,6 +104,9 @@ pub struct Ui {
     pub typed_chars: Vec<u32>,
     pub clip_y0: i32,
     pub clip_y1: i32,
+    pub fps: i32,
+    pub fps_frames: i32,
+    pub fps_last_t: f64,
 }
 
 extend Ui {
@@ -195,6 +199,9 @@ extend Ui {
             typed_chars: Vec<u32>(),
             clip_y0: 0,
             clip_y1: height,
+            fps: 60,
+            fps_frames: 0,
+            fps_last_t: time::monotonic(),
         }
     }
 
@@ -313,6 +320,14 @@ extend Ui {
             return false
         }
         self.frame_count += 1
+        self.fps_frames += 1
+        now_t := time::monotonic()
+        dt := now_t - self.fps_last_t
+        when dt >= 0.5 {
+            self.fps = ((self.fps_frames as f64) / dt + 0.5) as i32
+            self.fps_frames = 0
+            self.fps_last_t = now_t
+        }
         self.sync_window_size()
         self.poll_input()
         self.next_id = 1
@@ -428,6 +443,9 @@ extend Ui {
     }
 
     fun hit(self, x: i32, y: i32, w: i32, h: i32) -> bool {
+        when self.mouse_y < self.clip_y0 || self.mouse_y >= self.clip_y1 {
+            return false
+        }
         return self.mouse_x >= x && self.mouse_x < x + w && self.mouse_y >= y && self.mouse_y < y + h
     }
 
@@ -628,16 +646,32 @@ extend Ui {
         when *scroll_y < 0 { *scroll_y = 0 }
         when *scroll_y > max_scroll { *scroll_y = max_scroll }
 
-        // Draw vertical scrollbar if needed
+        // Draw vertical scrollbar if needed (supports drag)
         when max_scroll > 0 {
-            bar_x := self.scroll_x + self.scroll_w - 8
+            bar_x := self.scroll_x + self.scroll_w - 9
             bar_y := self.scroll_start_y + 4
             bar_h := self.scroll_h - 8
+            id_sb := self.next_id
+            self.next_id += 1
+            hov_sb := self.mouse_x >= bar_x - 3 && self.mouse_x <= bar_x + 9 && self.mouse_y >= bar_y && self.mouse_y <= bar_y + bar_h
+            when hov_sb {
+                self.hot_id = id_sb
+                when self.mouse_pressed {
+                    self.active_id = id_sb
+                }
+            }
+            when self.active_id == id_sb && self.mouse_down && bar_h > 0 {
+                mut rel := ((self.mouse_y - bar_y) as f64) / (bar_h as f64)
+                when rel < 0.0 { rel = 0.0 }
+                when rel > 1.0 { rel = 1.0 }
+                *scroll_y = ((max_scroll as f64) * rel) as i32
+            }
             draw::fill_rounded_rect(self.fb, self.bw, self.bh, bar_x, bar_y, 5, bar_h, 2, self.theme.widget_bg)
             mut thumb_h := (bar_h * self.scroll_h) / total_h
             when thumb_h < 18 { thumb_h = 18 }
             thumb_y := bar_y + ((bar_h - thumb_h) * (*scroll_y)) / max_scroll
-            draw::fill_rounded_rect(self.fb, self.bw, self.bh, bar_x, thumb_y, 5, thumb_h, 2, self.theme.accent)
+            thumb_col := when hov_sb || self.active_id == id_sb { self.theme.accent_hover } else { self.theme.accent }
+            draw::fill_rounded_rect(self.fb, self.bw, self.bh, bar_x, thumb_y, 5, thumb_h, 2, thumb_col)
         }
 
         self.in_scroll = false
@@ -723,22 +757,34 @@ extend Ui {
 
     pub fun separator(mut self) {
         w := self.content_width()
-        draw::fill_rect(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y + 2, w, 1, self.theme.panel_border)
+        draw::fill_rect_clip(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y + 2, w, 1, self.theme.panel_border, self.clip_y0, self.clip_y1)
         self.cursor_y += 8
     }
 
+    pub fun section(mut self, title: String) {
+        w := self.content_width()
+        tw := font::text_width_s(&title, 1)
+        font::draw_text_s_clip(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, &title, self.theme.accent, 1, self.clip_y0, self.clip_y1)
+        lx := self.cursor_x + tw + 8
+        lw := w - tw - 8
+        when lw > 4 {
+            draw::fill_rect_clip(self.fb, self.bw, self.bh, lx, self.cursor_y + 3, lw, 1, self.theme.panel_border, self.clip_y0, self.clip_y1)
+        }
+        self.advance(w, 12)
+    }
+
     pub fun heading(mut self, text: String) {
-        font::draw_text_s(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, &text, self.theme.text, 2)
+        font::draw_text_s_clip(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, &text, self.theme.text, 2, self.clip_y0, self.clip_y1)
         self.advance(font::text_width_s(&text, 2), 16)
     }
 
     pub fun label(mut self, text: String) {
-        font::draw_text_s(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, &text, self.theme.text, 1)
+        font::draw_text_s_clip(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, &text, self.theme.text, 1, self.clip_y0, self.clip_y1)
         self.advance(font::text_width_s(&text, 1), 10)
     }
 
     pub fun muted(mut self, text: String) {
-        font::draw_text_s(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, &text, self.theme.text_muted, 1)
+        font::draw_text_s_clip(self.fb, self.bw, self.bh, self.cursor_x, self.cursor_y, &text, self.theme.text_muted, 1, self.clip_y0, self.clip_y1)
         self.advance(font::text_width_s(&text, 1), 10)
     }
 
@@ -1241,7 +1287,8 @@ extend Ui {
     pub fun selectable(mut self, text: String, selected: bool) -> bool {
         id := self.next_id
         self.next_id += 1
-        w := self.content_width()
+        mut w := self.content_width()
+        when self.in_scroll { w -= 24 }
         h: i32 = 26
         x := self.cursor_x
         y := self.cursor_y
@@ -1254,13 +1301,13 @@ extend Ui {
         }
         clicked := self.mouse_released && hovered && self.active_id == id
         when selected {
-            draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 5, theme::blend(self.theme.panel, self.theme.accent, 64))
-            draw::fill_rect(self.fb, self.bw, self.bh, x + 2, y + 4, 3, h - 8, self.theme.accent)
+            draw::fill_rounded_rect_clip(self.fb, self.bw, self.bh, x, y, w, h, 5, theme::blend(self.theme.panel, self.theme.accent, 64), self.clip_y0, self.clip_y1)
+            draw::fill_rect_clip(self.fb, self.bw, self.bh, x + 2, y + 4, 3, h - 8, self.theme.accent, self.clip_y0, self.clip_y1)
         } else when hovered {
-            draw::fill_rounded_rect(self.fb, self.bw, self.bh, x, y, w, h, 5, self.theme.widget_hover)
+            draw::fill_rounded_rect_clip(self.fb, self.bw, self.bh, x, y, w, h, 5, self.theme.widget_hover, self.clip_y0, self.clip_y1)
         }
         tcol := when selected { self.theme.text } else when hovered { self.theme.text } else { self.theme.text_muted }
-        font::draw_text_s(self.fb, self.bw, self.bh, x + 10, y + 9, &text, tcol, 1)
+        font::draw_text_s_clip(self.fb, self.bw, self.bh, x + 10, y + 9, &text, tcol, 1, self.clip_y0, self.clip_y1)
         self.advance(w, h)
         self.last_hovered = hovered
         self.last_clicked = clicked

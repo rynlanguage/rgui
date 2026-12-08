@@ -145,7 +145,8 @@ fun main() {
         gui.badge(qualities[quality as u64].clone(), gui.theme.accent_hover)
         gui.end_row()
 
-        gui.sparkline("Speed History", &samples, 100.0, orb_color)
+            gui.section("Telemetry")
+            gui.sparkline("Speed History", &samples, 100.0, orb_color)
         gui.bar_chart("Bar Telemetry", &samples, 100.0, orb_color)
         gui.color_picker("Orb Tint", &mut orb_color)
 
@@ -183,7 +184,7 @@ fun main() {
             gui.end_modal()
         }
 
-        gui.status_bar("rgui 0.1.0 — {gui.bw}x{gui.bh}", "Mouse: {gui.mouse_x}, {gui.mouse_y}")
+        gui.status_bar("rgui 0.1.3 — {gui.bw}x{gui.bh} — {gui.fps} FPS", "Mouse: {gui.mouse_x}, {gui.mouse_y}")
         gui.end_frame()
     }
     gui.close()

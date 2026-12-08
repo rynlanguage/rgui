@@ -217,6 +217,68 @@ pub fun fill_circle(fb: *u8, bw: i32, bh: i32, cx: i32, cy: i32, r: i32, color: 
     }
 }
 
+pub fun fill_rect_clip(fb: *u8, bw: i32, bh: i32, rx: i32, ry: i32, rw: i32, rh: i32, color: u32, cy0: i32, cy1: i32) {
+    mut x0 := rx
+    mut y0 := ry
+    mut x1 := rx + rw
+    mut y1 := ry + rh
+    when x0 < 0 { x0 = 0 }
+    when y0 < cy0 { y0 = cy0 }
+    when y0 < 0 { y0 = 0 }
+    when x1 > bw { x1 = bw }
+    when y1 > cy1 { y1 = cy1 }
+    when y1 > bh { y1 = bh }
+    mut y := y0
+    while y < y1 {
+        mut x := x0
+        while x < x1 {
+            ptr := ((fb as u64) + (((y * bw + x) * 4) as u64)) as *u32
+            *ptr = color
+            x += 1
+        }
+        y += 1
+    }
+}
+
+pub fun fill_rounded_rect_clip(fb: *u8, bw: i32, bh: i32, rx: i32, ry: i32, rw: i32, rh: i32, radius: i32, color: u32, cy0: i32, cy1: i32) {
+    when rw <= 0 || rh <= 0 { return }
+    when ry + rh <= cy0 || ry >= cy1 { return }
+    mut r := radius
+    when r * 2 > rw { r = rw / 2 }
+    when r * 2 > rh { r = rh / 2 }
+    when r <= 0 {
+        fill_rect_clip(fb, bw, bh, rx, ry, rw, rh, color, cy0, cy1)
+        return
+    }
+    fill_rect_clip(fb, bw, bh, rx + r, ry, rw - 2 * r, rh, color, cy0, cy1)
+    fill_rect_clip(fb, bw, bh, rx, ry + r, r, rh - 2 * r, color, cy0, cy1)
+    fill_rect_clip(fb, bw, bh, rx + rw - r, ry + r, r, rh - 2 * r, color, cy0, cy1)
+
+    mut cy: i32 = 0
+    while cy < r {
+        dy := r - 1 - cy
+        mut cx: i32 = 0
+        while cx < r {
+            dx := r - 1 - cx
+            a := corner_alpha(dx, dy, r - 1)
+            when a > 0 {
+                py_top := ry + cy
+                py_bot := ry + rh - 1 - cy
+                when py_top >= cy0 && py_top < cy1 {
+                    blend_pixel(fb, bw, bh, rx + cx, py_top, color, a)
+                    blend_pixel(fb, bw, bh, rx + rw - 1 - cx, py_top, color, a)
+                }
+                when py_bot >= cy0 && py_bot < cy1 {
+                    blend_pixel(fb, bw, bh, rx + cx, py_bot, color, a)
+                    blend_pixel(fb, bw, bh, rx + rw - 1 - cx, py_bot, color, a)
+                }
+            }
+            cx += 1
+        }
+        cy += 1
+    }
+}
+
 pub fun draw_line(fb: *u8, bw: i32, bh: i32, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
     mut dx := x1 - x0
     when dx < 0 { dx = -dx }
