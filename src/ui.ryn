@@ -761,6 +761,14 @@ extend Ui {
         self.cursor_y += 8
     }
 
+    pub fun canvas_argb(mut self, w: i32, h: i32, src: *u8) {
+        x := self.cursor_x
+        y := self.cursor_y
+        draw::fill_rect_clip(self.fb, self.bw, self.bh, x - 1, y - 1, w + 2, h + 2, self.theme.panel_border, self.clip_y0, self.clip_y1)
+        draw::blit_argb_clip(self.fb, self.bw, self.bh, x, y, src, w, h, self.clip_y0, self.clip_y1)
+        self.cursor_y += h + 6
+    }
+
     pub fun section(mut self, title: String) {
         w := self.content_width()
         tw := font::text_width_s(&title, 1)

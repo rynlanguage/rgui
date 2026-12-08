@@ -1,3 +1,5 @@
 name: rgui
-version: 0.1.4
+version: 0.1.5
 owner: v3nn7
+dependencies:
+  rgpu: 0.2.1

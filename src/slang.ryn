@@ -1,0 +1,291 @@
+// GPU .slang shader surface for rgui (`rgui::slang`).
+// Compiles a .slang compute shader (with params: f32[] and out: u32[]) and renders it
+// directly into an ARGB buffer ready for `ui.canvas_argb(w, h, surface.pixels_ptr())`.
+
+use rgpu::vk
+use rgpu::slang as gpu_slang
+use rgpu::memory
+use rgui::draw
+
+fun put_f32(base: u64, index: u64, value: f32) {
+    p := (base + index * (4 as u64)) as *f32
+    *p = value
+}
+
+fun empty_compute() -> vk::Compute {
+    return vk::Compute {
+        table: 0 as *u8,
+        state: 0 as *u8,
+        device: 0,
+        queue: 0,
+        bindings: 0,
+        shader: 0,
+        set_layout: 0,
+        pipeline_layout: 0,
+        pipeline: 0,
+        pool: 0,
+        set: 0,
+        command_pool: 0,
+        command: 0,
+        fence: 0,
+        error: String(""),
+    }
+}
+
+fun empty_buffer() -> vk::Buffer {
+    return vk::Buffer {
+        table: 0 as *u8,
+        device: 0,
+        state: 0 as *u8,
+        handle: 0,
+        memory: 0,
+        dedicated: false,
+        pool_offset: 0,
+        pool_size: 0,
+        size: 0,
+        data: 0 as *u8,
+        error: String(""),
+    }
+}
+
+pub struct SlangSurface {
+    pub gpu: vk::Gpu,
+    pub pipeline: vk::Compute,
+    pub params_buf: vk::Buffer,
+    pub out_buf: vk::Buffer,
+    pub params_bytes: u64,
+    pub out_bytes: u64,
+    pub params_host: u64,
+    pub out_host: u64,
+    pub width: u32,
+    pub height: u32,
+    pub error: String,
+}
+
+extend SlangSurface {
+    pub fun from_words(words: Vec<u32>, width: u32, height: u32) -> SlangSurface {
+        gpu := vk::open()
+        when !gpu.ok() {
+            err := gpu.error.clone()
+            return SlangSurface {
+                gpu: gpu,
+                pipeline: empty_compute(),
+                params_buf: empty_buffer(),
+                out_buf: empty_buffer(),
+                params_bytes: 0,
+                out_bytes: 0,
+                params_host: 0,
+                out_host: 0,
+                width: width,
+                height: height,
+                error: err,
+            }
+        }
+        pipeline := gpu.compute_words(words, 2 as u32)
+        when !pipeline.ok() {
+            err := pipeline.error.clone()
+            return SlangSurface {
+                gpu: gpu,
+                pipeline: pipeline,
+                params_buf: empty_buffer(),
+                out_buf: empty_buffer(),
+                params_bytes: 0,
+                out_bytes: 0,
+                params_host: 0,
+                out_host: 0,
+                width: width,
+                height: height,
+                error: err,
+            }
+        }
+        params_bytes: u64 = 32
+        out_bytes := (width as u64) * (height as u64) * (4 as u64)
+        params_buf := gpu.buffer(params_bytes)
+        when !params_buf.ok() {
+            err := params_buf.error.clone()
+            return SlangSurface {
+                gpu: gpu,
+                pipeline: pipeline,
+                params_buf: params_buf,
+                out_buf: empty_buffer(),
+                params_bytes: params_bytes,
+                out_bytes: out_bytes,
+                params_host: 0,
+                out_host: 0,
+                width: width,
+                height: height,
+                error: err,
+            }
+        }
+        out_buf := gpu.buffer(out_bytes)
+        when !out_buf.ok() {
+            err := out_buf.error.clone()
+            return SlangSurface {
+                gpu: gpu,
+                pipeline: pipeline,
+                params_buf: params_buf,
+                out_buf: out_buf,
+                params_bytes: params_bytes,
+                out_bytes: out_bytes,
+                params_host: 0,
+                out_host: 0,
+                width: width,
+                height: height,
+                error: err,
+            }
+        }
+        params_host := memory::alloc(params_bytes)
+        out_host := memory::alloc(out_bytes)
+        return SlangSurface {
+            gpu: gpu,
+            pipeline: pipeline,
+            params_buf: params_buf,
+            out_buf: out_buf,
+            params_bytes: params_bytes,
+            out_bytes: out_bytes,
+            params_host: params_host,
+            out_host: out_host,
+            width: width,
+            height: height,
+            error: String(""),
+        }
+    }
+
+    pub fun from_file(path: String, entry: String, width: u32, height: u32) -> SlangSurface {
+        compiled := gpu_slang::compile_compute(path, entry)
+        when !compiled.ok() {
+            gpu := vk::open()
+            return SlangSurface {
+                gpu: gpu,
+                pipeline: empty_compute(),
+                params_buf: empty_buffer(),
+                out_buf: empty_buffer(),
+                params_bytes: 0,
+                out_bytes: 0,
+                params_host: 0,
+                out_host: 0,
+                width: width,
+                height: height,
+                error: compiled.error.clone(),
+            }
+        }
+        return SlangSurface::from_words(compiled.words, width, height)
+    }
+
+    pub fun from_source(source: String, entry: String, width: u32, height: u32) -> SlangSurface {
+        compiled := gpu_slang::compile_compute_source(source, entry)
+        when !compiled.ok() {
+            gpu := vk::open()
+            return SlangSurface {
+                gpu: gpu,
+                pipeline: empty_compute(),
+                params_buf: empty_buffer(),
+                out_buf: empty_buffer(),
+                params_bytes: 0,
+                out_bytes: 0,
+                params_host: 0,
+                out_host: 0,
+                width: width,
+                height: height,
+                error: compiled.error.clone(),
+            }
+        }
+        return SlangSurface::from_words(compiled.words, width, height)
+    }
+
+    pub fun ok(self) -> bool {
+        return self.error.is_empty()
+    }
+
+    pub fun render(mut self, time: f32, mouse_x: f32, mouse_y: f32) -> String {
+        when !self.ok() {
+            return self.error.clone()
+        }
+        put_f32(self.params_host, 0 as u64, self.width as f32)
+        put_f32(self.params_host, 1 as u64, self.height as f32)
+        put_f32(self.params_host, 2 as u64, time)
+        put_f32(self.params_host, 3 as u64, mouse_x)
+        put_f32(self.params_host, 4 as u64, mouse_y)
+        uerr := self.gpu.upload(self.params_buf.handle, self.params_bytes, self.params_host)
+        when !uerr.is_empty() { return uerr }
+
+        mut handles := Vec<u64>()
+        handles.push(self.params_buf.handle)
+        handles.push(self.out_buf.handle)
+        mut sizes := Vec<u64>()
+        sizes.push(self.params_bytes)
+        sizes.push(self.out_bytes)
+        pixels := (self.width as u64) * (self.height as u64)
+        groups := (pixels + (63 as u64)) / (64 as u64)
+        rerr := self.pipeline.run_all(handles, sizes, groups)
+        when !rerr.is_empty() { return rerr }
+        return self.gpu.download(self.out_buf.handle, self.out_bytes, self.out_host)
+    }
+
+    pub fun pixels_ptr(self) -> *u8 {
+        return self.out_host as *u8
+    }
+
+    pub fun pixel(self, x: u32, y: u32) -> u32 {
+        when x >= self.width || y >= self.height {
+            return 0 as u32
+        }
+        idx := (y as u64) * (self.width as u64) + (x as u64)
+        return memory::get32(self.out_host, idx * (4 as u64))
+    }
+
+    pub fun release(mut self) {
+        when self.params_host != (0 as u64) {
+            memory::release(self.params_host)
+            self.params_host = 0 as u64
+        }
+        when self.out_host != (0 as u64) {
+            memory::release(self.out_host)
+            self.out_host = 0 as u64
+        }
+    }
+}
+
+#[test]
+fun test_rgui_slang_surface() {
+    when !gpu_slang::available() {
+        return
+    }
+    src := String("
+[[vk::binding(0, 0)]]
+StructuredBuffer<float> params;
+
+[[vk::binding(1, 0)]]
+RWStructuredBuffer<uint> out;
+
+[shader(\"compute\")]
+[numthreads(64, 1, 1)]
+void main(uint3 dtid : SV_DispatchThreadID) {
+    uint idx = dtid.x;
+    uint w = (uint)params[0];
+    uint h = (uint)params[1];
+    if (idx < w * h) {
+        uint x = idx % w;
+        uint y = idx / w;
+        uint r = (x * 255) / w;
+        uint g = (y * 255) / h;
+        uint b = (uint)(clamp(sin(params[2]) * 0.5 + 0.5, 0.0, 1.0) * 255.0);
+        out[idx] = (255u << 24) | (r << 16) | (g << 8) | b;
+    }
+}
+")
+    mut surf := SlangSurface::from_source(src, String("main"), 64 as u32, 64 as u32)
+    when surf.ok() {
+        assert(surf.render(0.5 as f32, 0.0 as f32, 0.0 as f32).is_empty())
+        p0 := surf.pixel(0 as u32, 0 as u32)
+        p1 := surf.pixel(60 as u32, 60 as u32)
+        assert(p0 != (0 as u32))
+        assert(p1 != (0 as u32))
+        assert(p0 != p1)
+        fb := memory::alloc((64 as u64) * (64 as u64) * (4 as u64))
+        draw::blit_argb(fb as *u8, 64, 64, 0, 0, surf.pixels_ptr(), 64, 64)
+        assert(memory::get32(fb, 0 as u64) == p0)
+        memory::release(fb)
+    }
+    surf.release()
+}
