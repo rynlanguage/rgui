@@ -8,11 +8,12 @@ fun main() {
     c2 := theme::lerp_color(theme::rgb(0, 0, 0), theme::rgb(200, 100, 50), 0.5)
     b := theme::blend(theme::rgb(0, 0, 0), theme::rgb(200, 100, 50), 128)
     tw := font::text_width("Hello", 2)
+    ew := font::text_width("🔥🚀 ąćęłńóśźż ❤️", 1)
 
     // Render into a 128x128 ARGB memory buffer
     mut buf: Vec<u32> = Vec()
     repeat 16384 {
         buf.push(t.bg)
     }
-    echo "width={tw} c1={c1} c2={c2} b={b} ok={buf.len() == 16384}"
+    echo "width={tw} emoji_w={ew} c1={c1} c2={c2} b={b} ok={buf.len() == 16384 && ew > 0}"
 }

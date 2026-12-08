@@ -27,7 +27,7 @@ fun main() {
     mut modal_open := false
     mut title_input: String = "Orbital Core"
 
-    tab_names: Vec<String> = ["Controls", "Theme", "About"]
+    tab_names: Vec<String> = ["🎮 Opcje", "🎨 Motyw", "📦 Info"]
     qualities: Vec<String> = ["Low", "Medium", "High", "Ultra"]
     mut samples: Vec<f64> = [12.0, 18.0, 15.0, 26.0, 31.0, 24.0, 40.0, 38.0, 42.5]
 
@@ -46,7 +46,7 @@ fun main() {
         gui.end_menu_bar()
 
         // Left control panel
-        gui.begin_panel("rgui Inspector", 20, 42, 400, gui.bh - 78)
+        gui.begin_panel("⚡ rgui Inspektor", 20, 42, 400, gui.bh - 78)
         gui.tabs(&tab_names, &mut tab)
         gui.spacing(2)
 
@@ -70,11 +70,11 @@ fun main() {
             }
 
             gui.begin_row()
-            when gui.primary_button("Pulse +10%") {
+            when gui.primary_button("🔥 Pulse +10%") {
                 clicks += 1
                 progress += 0.1
                 when progress > 1.0 { progress = 0.0 }
-                gui.toast("Progress boosted!", gui.theme.success)
+                gui.toast("🚀 Zwiększono postęp!", gui.theme.success)
             }
             gui.tooltip("Boosts chunk progress by 10%")
             when gui.button("Reset") {
@@ -104,9 +104,9 @@ fun main() {
                 gui.set_theme(theme::Theme::light())
             }
         } else {
-            gui.heading("rgui 0.1.0")
-            gui.label("Built in pure Ryn on std::canvas.")
-            gui.muted("Zero GC, rounded AA shapes, immediate mode.")
+            gui.heading("🚀 rgui 0.1.4")
+            gui.label("Cześć! Działa UTF-8: ąćęłńóśźż 😎🔥❤️")
+            gui.muted("Zero GC • zaokrąglone kształty • emotki 7x7")
             gui.separator()
             gui.begin_row()
             gui.badge("Pure Ryn", gui.theme.accent)

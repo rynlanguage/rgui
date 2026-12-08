@@ -528,16 +528,324 @@ fun glyph_col(ch: u8, col: i32) -> u8 {
     return 0 as u8
 }
 
+pub fun next_utf8_str(text: str, idx: &mut u64) -> u32 {
+    n := text.len()
+    when *idx >= n { return 0 as u32 }
+    b0 := text.byte_at(*idx) as u32
+    *idx = *idx + 1
+    when b0 < (128 as u32) {
+        return b0
+    }
+    when (b0 & (224 as u32)) == (192 as u32) && *idx < n {
+        b1 := (text.byte_at(*idx) as u32) & (63 as u32)
+        *idx = *idx + 1
+        return ((b0 & (31 as u32)) << (6 as u32)) | b1
+    }
+    when (b0 & (240 as u32)) == (224 as u32) && *idx + 1 < n {
+        b1 := (text.byte_at(*idx) as u32) & (63 as u32)
+        b2 := (text.byte_at(*idx + 1) as u32) & (63 as u32)
+        *idx = *idx + 2
+        return ((b0 & (15 as u32)) << (12 as u32)) | (b1 << (6 as u32)) | b2
+    }
+    when (b0 & (248 as u32)) == (240 as u32) && *idx + 2 < n {
+        b1 := (text.byte_at(*idx) as u32) & (63 as u32)
+        b2 := (text.byte_at(*idx + 1) as u32) & (63 as u32)
+        b3 := (text.byte_at(*idx + 2) as u32) & (63 as u32)
+        *idx = *idx + 3
+        return ((b0 & (7 as u32)) << (18 as u32)) | (b1 << (12 as u32)) | (b2 << (6 as u32)) | b3
+    }
+    return 63 as u32
+}
+
+pub fun next_utf8_s(text: &String, idx: &mut u64) -> u32 {
+    n := text.len()
+    when *idx >= n { return 0 as u32 }
+    b0 := text.byte_at(*idx) as u32
+    *idx = *idx + 1
+    when b0 < (128 as u32) {
+        return b0
+    }
+    when (b0 & (224 as u32)) == (192 as u32) && *idx < n {
+        b1 := (text.byte_at(*idx) as u32) & (63 as u32)
+        *idx = *idx + 1
+        return ((b0 & (31 as u32)) << (6 as u32)) | b1
+    }
+    when (b0 & (240 as u32)) == (224 as u32) && *idx + 1 < n {
+        b1 := (text.byte_at(*idx) as u32) & (63 as u32)
+        b2 := (text.byte_at(*idx + 1) as u32) & (63 as u32)
+        *idx = *idx + 2
+        return ((b0 & (15 as u32)) << (12 as u32)) | (b1 << (6 as u32)) | b2
+    }
+    when (b0 & (248 as u32)) == (240 as u32) && *idx + 2 < n {
+        b1 := (text.byte_at(*idx) as u32) & (63 as u32)
+        b2 := (text.byte_at(*idx + 1) as u32) & (63 as u32)
+        b3 := (text.byte_at(*idx + 2) as u32) & (63 as u32)
+        *idx = *idx + 3
+        return ((b0 & (7 as u32)) << (18 as u32)) | (b1 << (12 as u32)) | (b2 << (6 as u32)) | b3
+    }
+    return 63 as u32
+}
+
+fun is_emoji_codepoint(cp: u32) -> bool {
+    c := cp as i32
+    return c == 128293 || c == 128640 || c == 127918 || c == 9881 || c == 10084 || c == 9829
+        || c == 9733 || c == 11088 || c == 9728 || c == 127769 || c == 9889 || c == 128193
+        || c == 128230 || c == 128269 || c == 128522 || c == 128512 || c == 128526 || c == 128077
+        || c == 10003 || c == 9989 || c == 10005 || c == 10060 || c >= 127744
+}
+
+fun unicode_glyph_col(cp: u32, col: i32) -> u8 {
+    c := cp as i32
+    // '—' (8212) / '–' (8211)
+    when c == 8212 || c == 8211 {
+        return 8 as u8
+    }
+    // '•' (8226)
+    when c == 8226 {
+        when col >= 1 && col <= 3 { return 28 as u8 }
+        return 0 as u8
+    }
+    // '→' (8594)
+    when c == 8594 {
+        when col <= 2 { return 8 as u8 }
+        when col == 3 { return 28 as u8 }
+        return 8 as u8
+    }
+    // '←' (8592)
+    when c == 8592 {
+        when col == 0 { return 8 as u8 }
+        when col == 1 { return 28 as u8 }
+        return 8 as u8
+    }
+    // '°' (176)
+    when c == 176 {
+        when col == 1 || col == 3 { return 6 as u8 }
+        when col == 2 { return 9 as u8 }
+        return 0 as u8
+    }
+    // Polish lowercase: ą(261), ć(263), ę(281), ł(322), ń(324), ó(243), ś(347), ź(378), ż(380)
+    when c == 261 {
+        when col == 0 { return 16 as u8 }
+        when col == 1 || col == 2 { return 42 as u8 }
+        when col == 3 { return 106 as u8 }
+        return 124 as u8
+    }
+    when c == 263 {
+        when col == 0 { return 24 as u8 }
+        when col == 1 { return 36 as u8 }
+        when col == 2 { return 38 as u8 }
+        when col == 3 { return 37 as u8 }
+        return 20 as u8
+    }
+    when c == 281 {
+        when col == 0 { return 28 as u8 }
+        when col == 1 { return 42 as u8 }
+        when col == 2 { return 106 as u8 }
+        when col == 3 { return 42 as u8 }
+        return 12 as u8
+    }
+    when c == 322 {
+        when col == 1 { return 72 as u8 }
+        when col == 2 { return 127 as u8 }
+        when col == 3 { return 68 as u8 }
+        return 0 as u8
+    }
+    when c == 324 {
+        when col == 0 { return 120 as u8 }
+        when col == 1 { return 8 as u8 }
+        when col == 2 { return 6 as u8 }
+        when col == 3 { return 5 as u8 }
+        return 120 as u8
+    }
+    when c == 243 {
+        when col == 0 || col == 4 { return 48 as u8 }
+        when col == 1 { return 72 as u8 }
+        when col == 2 { return 74 as u8 }
+        return 73 as u8
+    }
+    when c == 347 {
+        when col == 0 { return 72 as u8 }
+        when col == 1 { return 84 as u8 }
+        when col == 2 { return 86 as u8 }
+        when col == 3 { return 85 as u8 }
+        return 32 as u8
+    }
+    when c == 378 {
+        when col == 0 { return 68 as u8 }
+        when col == 1 { return 100 as u8 }
+        when col == 2 { return 86 as u8 }
+        when col == 3 { return 77 as u8 }
+        return 68 as u8
+    }
+    when c == 380 {
+        when col == 0 { return 68 as u8 }
+        when col == 1 { return 100 as u8 }
+        when col == 2 { return 85 as u8 }
+        when col == 3 { return 76 as u8 }
+        return 68 as u8
+    }
+    // Polish uppercase: Ą(260), Ć(262), Ę(280), Ł(321), Ń(323), Ó(211), Ś(346), Ź(377), Ż(379)
+    when c == 260 { return glyph_col(65 as u8, col) | (when col == 3 { 64 as u8 } else { 0 as u8 }) }
+    when c == 262 { return glyph_col(67 as u8, col) }
+    when c == 280 { return glyph_col(69 as u8, col) }
+    when c == 321 { return glyph_col(76 as u8, col) | (when col == 1 { 8 as u8 } else { 0 as u8 }) }
+    when c == 323 { return glyph_col(78 as u8, col) }
+    when c == 211 { return glyph_col(79 as u8, col) }
+    when c == 346 { return glyph_col(83 as u8, col) }
+    when c == 377 || c == 379 { return glyph_col(90 as u8, col) }
+    return 0 as u8
+}
+
+fun draw_sprite_7x7(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, rows: str, c1: u32, c2: u32, c3: u32, scale: i32, cy0: i32, cy1: i32) {
+    mut row: i32 = 0
+    while row < 7 {
+        mut col: i32 = 0
+        while col < 7 {
+            idx := (row * 7 + col) as u64
+            when idx < rows.len() {
+                ch := rows.byte_at(idx) as i32
+                when ch != 48 {
+                    col_px := when ch == 49 { c1 } else when ch == 50 { c2 } else { c3 }
+                    mut sy: i32 = 0
+                    while sy < scale {
+                        py := y + row * scale + sy
+                        when py >= 0 && py < bh && py >= cy0 && py < cy1 {
+                            mut sx: i32 = 0
+                            while sx < scale {
+                                px := x + col * scale + sx
+                                when px >= 0 && px < bw {
+                                    ptr := ((fb as u64) + (((py * bw + px) * 4) as u64)) as *u32
+                                    *ptr = col_px
+                                }
+                                sx += 1
+                            }
+                        }
+                        sy += 1
+                    }
+                }
+            }
+            col += 1
+        }
+        row += 1
+    }
+}
+
+fun draw_emoji_7x7(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, cp: u32, fallback_col: u32, scale: i32, cy0: i32, cy1: i32) {
+    c := cp as i32
+    // 🔥 Fire (128293)
+    when c == 128293 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "000100000110000121100122210112221111222110111110", 16080944 as u32, 16766752 as u32, 15747360 as u32, scale, cy0, cy1)
+        return
+    }
+    // 🚀 Rocket (128640)
+    when c == 128640 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "000300000313000312130011110031113030212030200020", 15658734 as u32, 3714559 as u32, 15879752 as u32, scale, cy0, cy1)
+        return
+    }
+    // 🎮 Gamepad (127918)
+    when c == 127918 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "000000001111101211131122131311111111100011000000", 5921400 as u32, 5757183 as u32, 16019608 as u32, scale, cy0, cy1)
+        return
+    }
+    // ⚙ Gear (9881)
+    when c == 9881 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "0101010012221012202210200020122022101222100101010", 9871530 as u32, 13423838 as u32, 6581364 as u32, scale, cy0, cy1)
+        return
+    }
+    // ❤ ♥ Heart (10084, 9829)
+    when c == 10084 || c == 9829 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "000000001101101211111111111011111000111000001000", 15878478 as u32, 16752800 as u32, 12595248 as u32, scale, cy0, cy1)
+        return
+    }
+    // ★ ⭐ Star (9733, 11088)
+    when c == 9733 || c == 11088 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "0001000001210011221110121101001110001101100100010", 16499488 as u32, 16773010 as u32, 14189824 as u32, scale, cy0, cy1)
+        return
+    }
+    // ☀ Sun (9728)
+    when c == 9728 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "1001001001210001222101222221012221000121001001001", 16499488 as u32, 16773010 as u32, 14189824 as u32, scale, cy0, cy1)
+        return
+    }
+    // 🌙 Moon (127769)
+    when c == 127769 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "0011100011200011000001100000110000001120000011100", 16499488 as u32, 16773010 as u32, 14189824 as u32, scale, cy0, cy1)
+        return
+    }
+    // ⚡ Lightning (9889)
+    when c == 9889 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "0001100001100001100001111100001100001100001000000", 16766752 as u32, 16775840 as u32, 16080944 as u32, scale, cy0, cy1)
+        return
+    }
+    // 📁 Folder (128193) / 📦 Box (128230)
+    when c == 128193 || c == 128230 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "0111000122211011111111111111111111111111110000000", 15641140 as u32, 16695640 as u32, 12554272 as u32, scale, cy0, cy1)
+        return
+    }
+    // 🔍 Search (128269)
+    when c == 128269 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "0111000122210012221001222100011130000003300000033", 12635360 as u32, 5757183 as u32, 7370624 as u32, scale, cy0, cy1)
+        return
+    }
+    // 😊 😀 Smiley (128522, 128512)
+    when c == 128522 || c == 128512 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "0111110111111113111311111111131113111333110111110", 16565040 as u32, 16773010 as u32, 2236962 as u32, scale, cy0, cy1)
+        return
+    }
+    // 😎 Cool Smiley (128526)
+    when c == 128526 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "0111110111111113313311331331111111111333110111110", 16565040 as u32, 16773010 as u32, 1579032 as u32, scale, cy0, cy1)
+        return
+    }
+    // 👍 Thumbs up (128077)
+    when c == 128077 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "00010000011000011110031111131111131111003111100", 16565040 as u32, 16773010 as u32, 3714559 as u32, scale, cy0, cy1)
+        return
+    }
+    // ✓ ✅ Check (10003, 9989)
+    when c == 10003 || c == 9989 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "0000000000001000001101001100111100001100000000000", 4116366 as u32, 8254648 as u32, 4116366 as u32, scale, cy0, cy1)
+        return
+    }
+    // ✕ ❌ Cross (10005, 10060)
+    when c == 10005 || c == 10060 {
+        draw_sprite_7x7(fb, bw, bh, x, y, "0000000010001001101100011100011011001000100000000", 15884124 as u32, 16748688 as u32, 15884124 as u32, scale, cy0, cy1)
+        return
+    }
+    // Fallback sparkle/diamond for any other emoji
+    draw_sprite_7x7(fb, bw, bh, x, y, "0001000001210001222101222221012221000121000001000", fallback_col, 16777215 as u32, fallback_col, scale, cy0, cy1)
+}
+
 pub fun text_width(text: str, scale: i32) -> i32 {
-    len := text.len() as i32
-    when len <= 0 { return 0 }
-    return len * (6 * scale) - scale
+    mut w: i32 = 0
+    mut i: u64 = 0
+    while i < text.len() {
+        cp := next_utf8_str(text, &mut i)
+        when cp == (65039 as u32) || cp == (8205 as u32) { continue }
+        when w > 0 { w += scale }
+        when is_emoji_codepoint(cp) {
+            w += 7 * scale
+        } else {
+            w += 5 * scale
+        }
+    }
+    return w
 }
 
 pub fun text_width_s(text: &String, scale: i32) -> i32 {
-    len := text.len() as i32
-    when len <= 0 { return 0 }
-    return len * (6 * scale) - scale
+    mut w: i32 = 0
+    mut i: u64 = 0
+    while i < text.len() {
+        cp := next_utf8_s(text, &mut i)
+        when cp == (65039 as u32) || cp == (8205 as u32) { continue }
+        when w > 0 { w += scale }
+        when is_emoji_codepoint(cp) {
+            w += 7 * scale
+        } else {
+            w += 5 * scale
+        }
+    }
+    return w
 }
 
 pub fun text_height(scale: i32) -> i32 => 7 * scale
@@ -546,10 +854,20 @@ pub fun draw_text(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, text: str, color: u
     mut cx := x
     mut i: u64 = 0
     while i < text.len() {
-        ch := text.byte_at(i)
+        cp := next_utf8_str(text, &mut i)
+        when cp == (65039 as u32) || cp == (8205 as u32) { continue }
+        when is_emoji_codepoint(cp) {
+            draw_emoji_7x7(fb, bw, bh, cx, y, cp, color, scale, 0, bh)
+            cx += 8 * scale
+            continue
+        }
         mut col: i32 = 0
         while col < 5 {
-            bits := glyph_col(ch, col) as i32
+            bits := when cp >= (32 as u32) && cp <= (126 as u32) {
+                glyph_col(cp as u8, col) as i32
+            } else {
+                unicode_glyph_col(cp, col) as i32
+            }
             mut row: i32 = 0
             while row < 7 {
                 when (bits & (1 << (row as u32))) != 0 {
@@ -575,7 +893,6 @@ pub fun draw_text(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, text: str, color: u
             col += 1
         }
         cx += 6 * scale
-        i += 1
     }
 }
 
@@ -588,10 +905,20 @@ pub fun draw_text_s_clip(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, text: &Strin
     mut cx := x
     mut i: u64 = 0
     while i < text.len() {
-        ch := text.byte_at(i)
+        cp := next_utf8_s(text, &mut i)
+        when cp == (65039 as u32) || cp == (8205 as u32) { continue }
+        when is_emoji_codepoint(cp) {
+            draw_emoji_7x7(fb, bw, bh, cx, y, cp, color, scale, cy0, cy1)
+            cx += 8 * scale
+            continue
+        }
         mut col: i32 = 0
         while col < 5 {
-            bits := glyph_col(ch, col) as i32
+            bits := when cp >= (32 as u32) && cp <= (126 as u32) {
+                glyph_col(cp as u8, col) as i32
+            } else {
+                unicode_glyph_col(cp, col) as i32
+            }
             mut row: i32 = 0
             while row < 7 {
                 when (bits & (1 << (row as u32))) != 0 {
@@ -617,6 +944,5 @@ pub fun draw_text_s_clip(fb: *u8, bw: i32, bh: i32, x: i32, y: i32, text: &Strin
             col += 1
         }
         cx += 6 * scale
-        i += 1
     }
 }
