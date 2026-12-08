@@ -21,6 +21,9 @@ fun main() {
     mut orb_color: u32 = theme::rgb(99, 132, 255)
     mut win_x: i32 = 440
     mut win_y: i32 = 20
+    mut win_w: i32 = 420
+    mut win_h: i32 = 540
+    mut modal_open := false
     mut title_input: String = "Orbital Core"
 
     tab_names: Vec<String> = ["Controls", "Theme", "About"]
@@ -69,6 +72,9 @@ fun main() {
             when gui.danger_button("Zero") {
                 progress = 0.0
             }
+            when gui.button("Modal") {
+                modal_open = true
+            }
             gui.end_row()
         } else when tab == 1 {
             gui.heading("Appearance")
@@ -102,8 +108,12 @@ fun main() {
         }
         gui.end_panel()
 
-        // Right draggable floating window
-        gui.begin_window(title_input.clone(), &mut win_x, &mut win_y, 420, 540)
+        // Right draggable & resizable floating window
+        when win_x + win_w > gui.bw - 12 {
+            win_w = gui.bw - 12 - win_x
+            when win_w < 260 { win_w = 260 }
+        }
+        gui.begin_window_ex(title_input.clone(), &mut win_x, &mut win_y, &mut win_w, &mut win_h, 280, 360)
         gui.begin_row()
         gui.badge("Clicks: {clicks}", gui.theme.accent)
         when vsync {
@@ -118,10 +128,11 @@ fun main() {
         gui.bar_chart("Bar Telemetry", &samples, 100.0, orb_color)
         gui.color_picker("Orb Tint", &mut orb_color)
 
-        px := win_x + 20
+        px := win_x + 14
         py := win_y + 290
-        pw: i32 = 380
-        ph: i32 = 230
+        pw := win_w - 28
+        mut ph := win_h - 304
+        when ph < 80 { ph = 80 }
         draw::fill_rounded_rect(gui.fb, gui.bw, gui.bh, px, py, pw, ph, 10, gui.theme.card)
         draw::stroke_rounded_rect(gui.fb, gui.bw, gui.bh, px, py, pw, ph, 10, gui.theme.card_border)
 
@@ -135,7 +146,23 @@ fun main() {
         draw::fill_circle(gui.fb, gui.bw, gui.bh, cx, cy, r, final_orb)
         gui.end_window()
 
-        gui.status_bar("rgui 0.1.0 — Ready", "Mouse: {gui.mouse_x}, {gui.mouse_y}")
+        when modal_open {
+            gui.begin_modal("Window Size", 320, 170)
+            gui.label("Current window: {gui.bw} x {gui.bh}")
+            gui.muted("Drag borders or click Maximize!")
+            gui.begin_row()
+            when gui.primary_button("1280x760") {
+                gui.set_window_size(1280, 760)
+                modal_open = false
+            }
+            when gui.button("Close") {
+                modal_open = false
+            }
+            gui.end_row()
+            gui.end_modal()
+        }
+
+        gui.status_bar("rgui 0.1.0 — {gui.bw}x{gui.bh}", "Mouse: {gui.mouse_x}, {gui.mouse_y}")
         gui.end_frame()
     }
     gui.close()
