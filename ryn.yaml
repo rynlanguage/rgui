@@ -1,5 +1,7 @@
 name: rgui
-version: 0.1.6
+version: 0.1.7
 owner: v3nn7
+description: Immediate-mode GUI library for Ryn (egui-inspired, zero-GC, built on std::canvas)
+license: MPL-2.0
 dependencies:
-  rgpu: 0.2.2
+  rgpu: 0.2.3
