@@ -1,6 +1,8 @@
-// Immediate-mode GUI (egui-style) built on std::canvas and direct ARGB rendering.
+// Immediate-mode GUI (egui-style) built on std::window and direct ARGB rendering.
+// The same Ui API and variables work on Windows and Linux: the window, its
+// framebuffer present, mouse, keyboard and focus all come from std::window.
 
-use std::canvas
+use std::window
 use std::time
 use rgui::theme
 use rgui::font
@@ -26,35 +28,49 @@ fun write_u64(p: *u8, off: u64, v: u64) {
     *slot = v
 }
 
+fun write_u32(p: *u8, off: u64, v: u32) {
+    slot := (p as u64 + off) as *u32
+    *slot = v
+}
+
+fun c_lib() -> *u8 {
+    mut libc := load_library("libc.so.6")
+    when pointer_is_null(libc) {
+        libc = load_library("ucrtbase.dll")
+    }
+    when pointer_is_null(libc) {
+        libc = load_library("msvcrt.dll")
+    }
+    return libc
+}
+
 fun alloc_zero(size: u64) -> *u8 {
-    ucrt := load_library("ucrtbase.dll")
-    when pointer_is_null(ucrt) { return 0 as *u8 }
-    fn_calloc := load_symbol(ucrt, "calloc") as extern "C" fun(u64, u64) -> *u8
+    libc := c_lib()
+    when pointer_is_null(libc) { return 0 as *u8 }
+    fn_calloc := load_symbol(libc, "calloc") as extern "C" fun(u64, u64) -> *u8
     ptr := fn_calloc(1 as u64, size)
-    unload_library(ucrt)
+    unload_library(libc)
     return ptr
 }
 
 fun free_ptr(ptr: *u8) {
     when pointer_is_null(ptr) { return }
-    ucrt := load_library("ucrtbase.dll")
-    when !pointer_is_null(ucrt) {
-        fn_free := load_symbol(ucrt, "free") as extern "C" fun(*u8)
+    libc := c_lib()
+    when !pointer_is_null(libc) {
+        fn_free := load_symbol(libc, "free") as extern "C" fun(*u8)
         fn_free(ptr)
-        unload_library(ucrt)
+        unload_library(libc)
     }
 }
 
 pub struct Ui {
-    pub canvas: canvas::Canvas,
+    pub window: window::Window,
     pub theme: theme::Theme,
     pub fb: *u8,
+    pub zb: *u8,
     pub bw: i32,
     pub bh: i32,
     pub hwnd: *u8,
-    pub user32: *u8,
-    pub pt_buf: *u8,
-    pub rect_buf: *u8,
     pub key_prev: Vec<bool>,
     pub key_curr: Vec<bool>,
     pub mouse_x: i32,
@@ -111,29 +127,16 @@ pub struct Ui {
 
 extend Ui {
     pub fun open(title: str, width: i32, height: i32) -> Ui {
-        c := canvas::Canvas::open(title, width, height, 1)
-        mut fb := 0 as *u8
-        mut hwnd := 0 as *u8
+        mut win := window::open(title, width as u32, height as u32)
         mut bw := width
         mut bh := height
-        when !pointer_is_null(c.state) {
-            hwnd = read_u64(c.state, 0) as *u8
-            bw = read_i32(c.state, 8)
-            bh = read_i32(c.state, 12)
-            fb = read_u64(c.state, 24) as *u8
+        when win.is_open() {
+            bw = win.width as i32
+            bh = win.height as i32
         }
-        user32 := load_library("user32.dll")
-        pt_buf := alloc_zero(16 as u64)
-        rect_buf := alloc_zero(16 as u64)
-        when !pointer_is_null(user32) && !pointer_is_null(hwnd) {
-            get_style := load_symbol(user32, "GetWindowLongA") as extern "C" fun(*u8, i32) -> u32
-            set_style := load_symbol(user32, "SetWindowLongA") as extern "C" fun(*u8, i32, u32) -> u32
-            set_pos := load_symbol(user32, "SetWindowPos") as extern "C" fun(*u8, *u8, i32, i32, i32, i32, u32) -> i32
-            cur_style := get_style(hwnd, -16)
-            // Enable WS_THICKFRAME (0x00040000) | WS_MAXIMIZEBOX (0x00010000)
-            _ := set_style(hwnd, -16, cur_style | (327680 as u32))
-            _ := set_pos(hwnd, 0 as *u8, 0, 0, 0, 0, 39 as u32)
-        }
+        fb := alloc_zero(((bw as u64) * (bh as u64)) * 4)
+        zb := alloc_zero(((bw as u64) * (bh as u64)) * 4)
+        hwnd_val := win.native_handle()
         mut kp: Vec<bool> = Vec()
         mut kc: Vec<bool> = Vec()
         repeat 256 {
@@ -141,15 +144,13 @@ extend Ui {
             kc.push(false)
         }
         return Ui {
-            canvas: c,
+            window: win,
             theme: theme::Theme::dark(),
             fb: fb,
+            zb: zb,
             bw: bw,
             bh: bh,
-            hwnd: hwnd,
-            user32: user32,
-            pt_buf: pt_buf,
-            rect_buf: rect_buf,
+            hwnd: hwnd_val,
             key_prev: kp,
             key_curr: kc,
             mouse_x: -1,
@@ -210,42 +211,28 @@ extend Ui {
     }
 
     pub fun close(mut self) {
-        when !pointer_is_null(self.pt_buf) {
-            free_ptr(self.pt_buf)
-            self.pt_buf = 0 as *u8
+        when !pointer_is_null(self.fb) {
+            free_ptr(self.fb)
+            self.fb = 0 as *u8
         }
-        when !pointer_is_null(self.rect_buf) {
-            free_ptr(self.rect_buf)
-            self.rect_buf = 0 as *u8
+        when !pointer_is_null(self.zb) {
+            free_ptr(self.zb)
+            self.zb = 0 as *u8
         }
-        when !pointer_is_null(self.user32) {
-            unload_library(self.user32)
-            self.user32 = 0 as *u8
-        }
+        self.window.close()
     }
 
     pub fun set_window_size(mut self, width: i32, height: i32) {
-        when pointer_is_null(self.user32) || pointer_is_null(self.hwnd) { return }
-        set_pos := load_symbol(self.user32, "SetWindowPos") as extern "C" fun(*u8, *u8, i32, i32, i32, i32, u32) -> i32
-        _ := set_pos(self.hwnd, 0 as *u8, 0, 0, width + 16, height + 39, 6 as u32)
+        self.window.set_size(width as u32, height as u32)
     }
 
-    pub fun maximize(self) {
-        when pointer_is_null(self.user32) || pointer_is_null(self.hwnd) { return }
-        show_win := load_symbol(self.user32, "ShowWindow") as extern "C" fun(*u8, i32) -> i32
-        _ := show_win(self.hwnd, 3)
+    pub fun maximize(mut self) {
+        self.window.maximize_window()
     }
 
     fun sync_window_size(mut self) {
-        when pointer_is_null(self.user32) || pointer_is_null(self.hwnd) || pointer_is_null(self.rect_buf) || pointer_is_null(self.canvas.state) {
-            return
-        }
-        get_rect := load_symbol(self.user32, "GetClientRect") as extern "C" fun(*u8, *u8) -> i32
-        when get_rect(self.hwnd, self.rect_buf) == 0 {
-            return
-        }
-        cw := read_i32(self.rect_buf, 8) - read_i32(self.rect_buf, 0)
-        ch := read_i32(self.rect_buf, 12) - read_i32(self.rect_buf, 4)
+        cw := self.window.width as i32
+        ch := self.window.height as i32
         when cw <= 0 || ch <= 0 || (cw == self.bw && ch == self.bh) {
             return
         }
@@ -257,21 +244,10 @@ extend Ui {
             when !pointer_is_null(new_zb) { free_ptr(new_zb) }
             return
         }
-        s := self.canvas.state
-        old_fb := read_u64(s, 24) as *u8
-        old_zb := read_u64(s, 120) as *u8
-        bmi := read_u64(s, 32) as *u8
-        write_i32(bmi, 4, cw)
-        write_i32(bmi, 8, 0 - ch)
-        write_i32(s, 8, cw)
-        write_i32(s, 12, ch)
-        write_i32(s, 16, cw)
-        write_i32(s, 20, ch)
-        write_u64(s, 24, new_fb as u64)
-        write_u64(s, 120, new_zb as u64)
-        free_ptr(old_fb)
-        free_ptr(old_zb)
+        free_ptr(self.fb)
+        free_ptr(self.zb)
         self.fb = new_fb
+        self.zb = new_zb
         self.bw = cw
         self.bh = ch
     }
@@ -283,36 +259,25 @@ extend Ui {
     }
 
     fun pump_events(mut self) -> bool {
-        when pointer_is_null(self.canvas.state) { return false }
+        when !self.window.is_open() { return false }
         self.wheel_delta = 0
         self.typed_chars.clear()
-        s := self.canvas.state
-        msg := read_u64(s, 40) as *u8
-        peek_msg := read_u64(s, 72) as *u8 as extern "C" fun(*u8, *u8, u32, u32, u32) -> i32
-        trans_msg := read_u64(s, 80) as *u8 as extern "C" fun(*u8) -> i32
-        disp_msg := read_u64(s, 88) as *u8 as extern "C" fun(*u8) -> i64
-        while peek_msg(msg, 0 as *u8, 0 as u32, 0 as u32, 1 as u32) != 0 {
-            trans_msg(msg)
-            msg_id := ((msg as u64 + 8) as *u32)
-            id := *msg_id
-            when id == (258 as u32) {
-                wp := read_u64(msg, 16)
-                ch := (wp & (255 as u64)) as u32
-                when ch > (0 as u32) {
-                    self.typed_chars.push(ch)
+        mut alive: bool = true
+        while true {
+            kind := self.window.poll_event()
+            when kind == 0 {
+                break
+            } else when kind == 1 {
+                when self.window.last_char != 0 {
+                    self.typed_chars.push(self.window.last_char)
                 }
-            } else when id == (522 as u32) {
-                wp := read_u64(msg, 16)
-                raw_delta := ((wp >> (16 as u32)) & (65535 as u64)) as i32
-                mut delta := raw_delta
-                when delta >= 32768 { delta -= 65536 }
-                self.wheel_delta += delta / 120
+            } else when kind == 2 {
+                self.wheel_delta += self.window.last_wheel
+            } else when kind == 4 {
+                alive = false
             }
-            disp_msg(msg)
         }
-        hwnd := read_u64(s, 0) as *u8
-        is_win := read_u64(s, 64) as *u8 as extern "C" fun(*u8) -> i32
-        return is_win(hwnd) != 0
+        return alive && self.window.is_open()
     }
 
     pub fun begin_frame(mut self) -> bool {
@@ -347,7 +312,12 @@ extend Ui {
         self.panel_y = 0
         self.panel_w = self.bw
         self.panel_h = self.bh
-        self.canvas.clear(self.theme.bg)
+        mut clear_i: u64 = 0
+        clear_total := (self.bw as u64) * (self.bh as u64)
+        while clear_i < clear_total {
+            write_u32(self.fb, clear_i * 4, self.theme.bg)
+            clear_i += 1
+        }
         return true
     }
 
@@ -385,7 +355,7 @@ extend Ui {
         when self.mouse_released {
             self.active_id = 0
         }
-        self.canvas.present()
+        self.window.present_pixels(self.fb)
     }
 
     fun poll_input(mut self) {
@@ -397,26 +367,21 @@ extend Ui {
             self.key_curr.set(ki, false)
             ki += 1
         }
-        when !pointer_is_null(self.user32) && !pointer_is_null(self.hwnd) && !pointer_is_null(self.pt_buf) {
-            get_cursor := load_symbol(self.user32, "GetCursorPos") as extern "C" fun(*u8) -> i32
-            screen_to_client := load_symbol(self.user32, "ScreenToClient") as extern "C" fun(*u8, *u8) -> i32
-            get_key := load_symbol(self.user32, "GetAsyncKeyState") as extern "C" fun(i32) -> i16
-            get_fg := load_symbol(self.user32, "GetForegroundWindow") as extern "C" fun() -> *u8
-            _ := get_cursor(self.pt_buf)
-            _ := screen_to_client(self.hwnd, self.pt_buf)
-            self.mouse_x = read_i32(self.pt_buf, 0)
-            self.mouse_y = read_i32(self.pt_buf, 4)
-            fg := get_fg()
-            when fg == self.hwnd {
-                st := get_key(1) as i32
-                when (st & 32768) != 0 {
+        when self.window.is_open() {
+            mut mx: i32 = 0
+            mut my: i32 = 0
+            self.window.mouse_pos(&mut mx, &mut my)
+            self.mouse_x = mx
+            self.mouse_y = my
+            when self.window.has_focus() {
+                when (self.window.mouse_buttons() & 1) != 0 {
                     self.mouse_down = true
                 }
-                mut vk: i32 = 8
+                keys := self.window.keys_snapshot()
+                mut vk: u64 = 8
                 while vk < 224 {
-                    ks := get_key(vk) as i32
-                    when (ks & 32768) != 0 {
-                        self.key_curr.set(vk as u64, true)
+                    when keys[vk] {
+                        self.key_curr.set(vk, true)
                     }
                     vk += 1
                 }

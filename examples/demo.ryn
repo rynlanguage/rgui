@@ -113,7 +113,7 @@ fun main() {
             gui.badge("Immediate Mode", gui.theme.success)
             gui.end_row()
             gui.separator()
-            gui.key_value("Backend", "std::canvas ARGB")
+            gui.key_value("Backend", "std::window ARGB")
             gui.key_value("Font", "5x7 Bitmap")
             gui.spinner("Syncing telemetry...")
             gui.separator()
