@@ -3,6 +3,6 @@ root: rgui
 packages:
 - parent: rgui
   name: rgpu
-  version: 0.2.2
+  version: 0.2.4
   source: registry:https://pods.ryn-lang.xyz
-  checksum: 335f58a4636f9e17a623d592ad2e82bb8f4f053dff9e33a73c9c7881c061ec1b
+  checksum: 37a487d2bde6f816a74db018da7d8b119059a78434b766174bfa3c95272a0e5a

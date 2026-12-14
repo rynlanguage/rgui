@@ -81,11 +81,29 @@ pub struct Ui {
     pub fps: i32,
     pub fps_frames: i32,
     pub fps_last_t: f64,
+    // True when `open` created the window (then `close` closes it); false for `attach`, where the caller owns it.
+    pub owns_window: bool,
 }
 
 extend Ui {
     pub fun open(title: str, width: i32, height: i32) -> Ui {
-        mut win := window::open(title, width as u32, height as u32)
+        return Ui::make(window::open(title, width as u32, height as u32), width, height, true)
+    }
+
+    // Attaches the UI to a window the caller opened: frames are presented into that same window, so the
+    // application draws its own content into `fb` after `begin_frame` (before the widgets) and rgui renders
+    // on top, in one window and one event loop (input state arrives through this Ui: mouse_x/y, key_*
+    // and typed_chars). The window is moved into the Ui; reach it as `gui.window`. `close` frees the
+    // framebuffers but does not close the window: close it with `gui.window.close()` (or let the Ui drop).
+    pub fun attach(win: window::Window) -> Ui {
+        mut w := win.width as i32
+        mut h := win.height as i32
+        when w <= 0 { w = 800 }
+        when h <= 0 { h = 600 }
+        return Ui::make(win, w, h, false)
+    }
+
+    fun make(win: window::Window, width: i32, height: i32, owns: bool) -> Ui {
         mut bw := width
         mut bh := height
         when win.is_open() {
@@ -161,6 +179,7 @@ extend Ui {
             fps: 60,
             fps_frames: 0,
             fps_last_t: time::monotonic(),
+            owns_window: owns,
         }
     }
 
@@ -177,7 +196,9 @@ extend Ui {
             mem::free_ptr(self.zb)
             self.zb = 0 as *u8
         }
-        self.window.close()
+        when self.owns_window {
+            self.window.close()
+        }
     }
 
     pub fun set_window_size(mut self, width: i32, height: i32) {

@@ -1,7 +1,8 @@
 name: rgui
-version: 0.1.9
+version: 0.2.0
 owner: v3nn7
-description: Immediate-mode GUI library for Ryn (egui-inspired, zero-GC, built on std::window (same API on Windows and Linux))
+description: Immediate-mode GUI library for Ryn (egui-inspired, zero-GC, built on std::window (same API on Windows and Linux)); Ui::attach renders into a window the application opened
 license: MPL-2.0
+keywords: [gui, ui, immediate-mode, widgets, window, graphics, gamedev]
 dependencies:
   rgpu: 0.2.4

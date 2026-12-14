@@ -1,0 +1,51 @@
+// One window for the application and rgui: the app opens the window, attaches the UI to it, draws its own
+// content into the shared framebuffer each frame (after begin_frame, before the widgets), and rgui presents
+// everything into the same window. Input arrives through the Ui (mouse_x/y, keys, typed_chars).
+
+use rgui::ui
+use rgui::draw
+use rgui::theme
+use std::window
+
+fun main() {
+    win := window::open("app + rgui, one window", 880, 600)
+    mut gui := ui::Ui::attach(win)
+    mut ball_x: i32 = 620
+    mut ball_y: i32 = 300
+    mut vx: i32 = 3
+    mut vy: i32 = 2
+    mut speed: f64 = 1.0
+    mut clicks: i32 = 0
+
+    while gui.begin_frame() {
+        // The application's own drawing, under the widgets.
+        draw::fill_rounded_gradient_v(gui.fb, gui.bw, gui.bh, 0, 0, gui.bw, gui.bh, 0, theme::rgb(24, 26, 48), theme::rgb(52, 32, 78))
+        mut step := speed as i32
+        when step < 1 { step = 1 }
+        ball_x += vx * step
+        ball_y += vy * step
+        when ball_x < 26 + vx * step { ball_x = 26; vx = 3 }
+        when ball_x > gui.bw - 26 - vx * step { ball_x = gui.bw - 26; vx = -3 }
+        when ball_y < 26 + vy * step { ball_y = 26; vy = 2 }
+        when ball_y > gui.bh - 26 - vy * step { ball_y = gui.bh - 26; vy = -2 }
+        draw::fill_circle(gui.fb, gui.bw, gui.bh, ball_x, ball_y, 26, theme::rgb(99, 132, 255))
+        draw::fill_circle(gui.fb, gui.bw, gui.bh, ball_x, ball_y, 12, theme::rgb(180, 200, 255))
+
+        // rgui widgets on top, scrolling with the same frame.
+        gui.begin_panel("rgui in your window", 20, 20, 360, 210)
+        gui.label("App drawing + rgui widgets, one window.")
+        gui.label("Mouse: {gui.mouse_x}, {gui.mouse_y}")
+        gui.slider("Ball speed", &mut speed, 0.0, 3.0)
+        when gui.button("Reverse ball") {
+            vx = -vx
+            vy = -vy
+            clicks += 1
+        }
+        gui.label("Clicks: {clicks}")
+        gui.end_panel()
+
+        gui.end_frame()
+    }
+    gui.close()
+    gui.window.close()
+}
