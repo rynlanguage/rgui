@@ -40,6 +40,16 @@ fun main() {
 
 See `examples/shared_window.ryn` for a runnable version (app drawing + widgets in one window).
 
+### Your own swapchain
+
+When the application presents by itself — its own back buffer, a Vulkan swapchain image, a texture upload —
+rgui can render straight into that buffer with no rgui framebuffer and no rgui present at all:
+`Ui::attach_framebuffer(fb, width, height)` draws into the caller's ARGB pixels directly (`end_frame` does
+not present; `close` does not free them). `Ui::external(width, height)` is the same idea with rgui's own
+framebuffer that the caller composites itself. In both modes there is no window behind the `Ui`: `begin_frame`
+always succeeds and input is what the caller writes into the Ui fields (`mouse_x`, `mouse_down`, `key_curr`,
+`typed_chars`) before the frame. See `examples/swapchain.ryn`.
+
 ## Quick Start
 ```ryn
 use rgui::ui

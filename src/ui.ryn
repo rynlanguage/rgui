@@ -83,11 +83,32 @@ pub struct Ui {
     pub fps_last_t: f64,
     // True when `open` created the window (then `close` closes it); false for `attach`, where the caller owns it.
     pub owns_window: bool,
+    // 0 = present into `window` as usual, 1 = external (own framebuffer, no present; the caller reads `fb`),
+    // 2 = borrowed framebuffer (render straight into the caller's buffer, e.g. a swapchain image; the caller
+    // presents). In modes 1 and 2 there is no window behind the Ui, so input is whatever the caller writes
+    // into the input fields before `begin_frame`.
+    pub mode: u32,
 }
 
 extend Ui {
     pub fun open(title: str, width: i32, height: i32) -> Ui {
-        return Ui::make(window::open(title, width as u32, height as u32), width, height, true)
+        return Ui::make(window::open(title, width as u32, height as u32), width, height, true, 0 as *u8, 0)
+    }
+
+    // A Ui with no window at all: it renders into its own framebuffer (`fb`) and never presents --- the caller
+    // reads `fb` after `end_frame` and composites or presents it itself (a copy into a Vulkan swapchain image,
+    // a blit, a texture upload). Input comes from the caller, who writes `mouse_x`/`mouse_y`, `mouse_down`,
+    // `key_curr` and `typed_chars` before `begin_frame`. `begin_frame` always returns true in this mode.
+    pub fun external(width: i32, height: i32) -> Ui {
+        return Ui::make(window::Window::closed(width as u32, height as u32), width, height, false, 0 as *u8, 1)
+    }
+
+    // A Ui rendering straight into a caller-owned framebuffer of `width` x `height` ARGB pixels -- for example
+    // the mapped image of the application's own swapchain: every draw lands in `fb` directly, with no copy and
+    // no present from rgui. The caller presents/composites the buffer itself after `end_frame`. `close` does
+    // not free `fb`. Input is the caller's, as in `external`.
+    pub fun attach_framebuffer(fb: *u8, width: i32, height: i32) -> Ui {
+        return Ui::make(window::Window::closed(width as u32, height as u32), width, height, false, fb, 2)
     }
 
     // Attaches the UI to a window the caller opened: frames are presented into that same window, so the
@@ -100,17 +121,20 @@ extend Ui {
         mut h := win.height as i32
         when w <= 0 { w = 800 }
         when h <= 0 { h = 600 }
-        return Ui::make(win, w, h, false)
+        return Ui::make(win, w, h, false, 0 as *u8, 0)
     }
 
-    fun make(win: window::Window, width: i32, height: i32, owns: bool) -> Ui {
+    fun make(win: window::Window, width: i32, height: i32, owns: bool, fb_override: *u8, mode: u32) -> Ui {
         mut bw := width
         mut bh := height
         when win.is_open() {
             bw = win.width as i32
             bh = win.height as i32
         }
-        fb := mem::calloc_zero(((bw as u64) * (bh as u64)) * 4)
+        mut fb: *u8 = fb_override
+        when pointer_is_null(fb) {
+            fb = mem::calloc_zero(((bw as u64) * (bh as u64)) * 4)
+        }
         zb := mem::calloc_zero(((bw as u64) * (bh as u64)) * 4)
         hwnd_val := win.native_handle()
         mut kp: Vec<bool> = Vec()
@@ -180,6 +204,7 @@ extend Ui {
             fps_frames: 0,
             fps_last_t: time::monotonic(),
             owns_window: owns,
+            mode: mode,
         }
     }
 
@@ -188,7 +213,8 @@ extend Ui {
     }
 
     pub fun close(mut self) {
-        when !pointer_is_null(self.fb) {
+        // In borrowed-framebuffer mode the framebuffer is the caller's (their swapchain image): never freed here.
+        when self.mode != 2 && !pointer_is_null(self.fb) {
             mem::free_ptr(self.fb)
             self.fb = 0 as *u8
         }
@@ -260,8 +286,11 @@ extend Ui {
     }
 
     pub fun begin_frame(mut self) -> bool {
-        when !self.pump_events() {
-            return false
+        // External modes have no window to pump: input is whatever the caller set on the Ui fields.
+        when self.mode == 0 {
+            when !self.pump_events() {
+                return false
+            }
         }
         self.frame_count += 1
         self.fps_frames += 1
@@ -334,16 +363,25 @@ extend Ui {
         when self.mouse_released {
             self.active_id = 0
         }
-        self.window.present_pixels(self.fb)
+        // External modes never present: the caller composites `fb` (their swapchain) itself.
+        when self.mode == 0 {
+            self.window.present_pixels(self.fb)
+        }
     }
 
     fun poll_input(mut self) {
         self.mouse_was_down = self.mouse_down
-        self.mouse_down = false
+        // Only a window mode resets the button and the key levels (from the window below); external modes
+        // keep what the caller set before `begin_frame`, and still derive pressed/released edges.
+        when self.mode == 0 {
+            self.mouse_down = false
+        }
         mut ki: u64 = 0
         while ki < 256 {
             self.key_prev.set(ki, self.key_curr[ki])
-            self.key_curr.set(ki, false)
+            when self.mode == 0 {
+                self.key_curr.set(ki, false)
+            }
             ki += 1
         }
         when self.window.is_open() {

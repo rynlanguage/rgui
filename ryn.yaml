@@ -1,7 +1,7 @@
 name: rgui
-version: 0.2.0
+version: 0.2.1
 owner: v3nn7
-description: Immediate-mode GUI library for Ryn (egui-inspired, zero-GC, built on std::window (same API on Windows and Linux)); Ui::attach renders into a window the application opened
+description: Immediate-mode GUI library for Ryn (egui-inspired, zero-GC, built on std::window (same API on Windows and Linux)); Ui::attach renders into a window the application opened, attach_framebuffer renders straight into the caller swapchain buffer
 license: MPL-2.0
 keywords: [gui, ui, immediate-mode, widgets, window, graphics, gamedev]
 dependencies:
