@@ -3,65 +3,23 @@
 // framebuffer present, mouse, keyboard and focus all come from std::window.
 
 use std::window
+use std::mem
 use std::time
 use rgui::theme
 use rgui::font
 use rgui::draw
 
-fun read_u64(p: *u8, off: u64) -> u64 {
-    slot := (p as u64 + off) as *u64
-    return *slot
-}
 
-fun read_i32(p: *u8, off: u64) -> i32 {
-    slot := (p as u64 + off) as *i32
-    return *slot
-}
 
-fun write_i32(p: *u8, off: u64, v: i32) {
-    slot := (p as u64 + off) as *i32
-    *slot = v
-}
 
-fun write_u64(p: *u8, off: u64, v: u64) {
-    slot := (p as u64 + off) as *u64
-    *slot = v
-}
 
 fun write_u32(p: *u8, off: u64, v: u32) {
     slot := (p as u64 + off) as *u32
     *slot = v
 }
 
-fun c_lib() -> *u8 {
-    mut libc := load_library("libc.so.6")
-    when pointer_is_null(libc) {
-        libc = load_library("ucrtbase.dll")
-    }
-    when pointer_is_null(libc) {
-        libc = load_library("msvcrt.dll")
-    }
-    return libc
-}
 
-fun alloc_zero(size: u64) -> *u8 {
-    libc := c_lib()
-    when pointer_is_null(libc) { return 0 as *u8 }
-    fn_calloc := load_symbol(libc, "calloc") as extern "C" fun(u64, u64) -> *u8
-    ptr := fn_calloc(1 as u64, size)
-    unload_library(libc)
-    return ptr
-}
 
-fun free_ptr(ptr: *u8) {
-    when pointer_is_null(ptr) { return }
-    libc := c_lib()
-    when !pointer_is_null(libc) {
-        fn_free := load_symbol(libc, "free") as extern "C" fun(*u8)
-        fn_free(ptr)
-        unload_library(libc)
-    }
-}
 
 pub struct Ui {
     pub window: window::Window,
@@ -134,8 +92,8 @@ extend Ui {
             bw = win.width as i32
             bh = win.height as i32
         }
-        fb := alloc_zero(((bw as u64) * (bh as u64)) * 4)
-        zb := alloc_zero(((bw as u64) * (bh as u64)) * 4)
+        fb := mem::calloc_zero(((bw as u64) * (bh as u64)) * 4)
+        zb := mem::calloc_zero(((bw as u64) * (bh as u64)) * 4)
         hwnd_val := win.native_handle()
         mut kp: Vec<bool> = Vec()
         mut kc: Vec<bool> = Vec()
@@ -212,11 +170,11 @@ extend Ui {
 
     pub fun close(mut self) {
         when !pointer_is_null(self.fb) {
-            free_ptr(self.fb)
+            mem::free_ptr(self.fb)
             self.fb = 0 as *u8
         }
         when !pointer_is_null(self.zb) {
-            free_ptr(self.zb)
+            mem::free_ptr(self.zb)
             self.zb = 0 as *u8
         }
         self.window.close()
@@ -237,15 +195,15 @@ extend Ui {
             return
         }
         pixels := (cw as u64) * (ch as u64) * (4 as u64)
-        new_fb := alloc_zero(pixels)
-        new_zb := alloc_zero(pixels)
+        new_fb := mem::calloc_zero(pixels)
+        new_zb := mem::calloc_zero(pixels)
         when pointer_is_null(new_fb) || pointer_is_null(new_zb) {
-            when !pointer_is_null(new_fb) { free_ptr(new_fb) }
-            when !pointer_is_null(new_zb) { free_ptr(new_zb) }
+            when !pointer_is_null(new_fb) { mem::free_ptr(new_fb) }
+            when !pointer_is_null(new_zb) { mem::free_ptr(new_zb) }
             return
         }
-        free_ptr(self.fb)
-        free_ptr(self.zb)
+        mem::free_ptr(self.fb)
+        mem::free_ptr(self.zb)
         self.fb = new_fb
         self.zb = new_zb
         self.bw = cw

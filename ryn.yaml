@@ -1,5 +1,5 @@
 name: rgui
-version: 0.1.8
+version: 0.1.9
 owner: v3nn7
 description: Immediate-mode GUI library for Ryn (egui-inspired, zero-GC, built on std::window (same API on Windows and Linux))
 license: MPL-2.0
